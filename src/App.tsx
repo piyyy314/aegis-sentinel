@@ -48,6 +48,11 @@ import { ActiveThreatConsole } from './components/ActiveThreatConsole';
 import { CryptoAdvisoriesWidget } from './components/CryptoAdvisoriesWidget';
 import { QuantumStealthPanel } from './components/QuantumStealthPanel';
 import { QuantumStealthPing } from './components/QuantumStealthPing';
+import {
+  MITRE_DETECTION_RULES,
+  MITRE_TACTICS,
+  MITRE_APT_ACTORS
+} from './data/mitreDetectionRules';
 import type {
   SecurityStatus,
   TelemetryEvent,
@@ -286,6 +291,22 @@ function AegisDashboardContent() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  // Full Hash-Chained Telemetry Log Filters & Pagination
+  const [telemetryCategoryFilter, setTelemetryCategoryFilter] = useState<
+    'All' | 'Network' | 'Integrity' | 'Cryptography' | 'Access'
+  >('All');
+  const [telemetrySeverityFilter, setTelemetrySeverityFilter] = useState<
+    'all' | 'nominal' | 'warning' | 'critical'
+  >('all');
+  const [telemetryLogSearch, setTelemetryLogSearch] = useState('');
+  const [telemetryPage, setTelemetryPage] = useState(1);
+
+  // MITRE Detection Rules Filters & Pagination
+  const [ruleSearchQuery, setRuleSearchQuery] = useState('');
+  const [ruleTacticFilter, setRuleTacticFilter] = useState<string>('ALL');
+  const [ruleSeverityFilter, setRuleSeverityFilter] = useState<'ALL' | 'Critical' | 'High' | 'Medium'>('ALL');
+  const [rulePage, setRulePage] = useState(1);
+
   // Toast notification (replaces window.alert)
   const [toastNotice, setToastNotice] = useState<{
     type: 'success' | 'info' | 'error';
@@ -448,44 +469,56 @@ function AegisDashboardContent() {
 
   const cryptoInventory = overview?.sbomInventory ?? DEFAULT_CRYPTO_INVENTORY;
 
-  const detectionRules: DetectionRule[] = [
-    {
-      id: 'RULE-T1055',
-      title: 'Suspicious Cross-Process Memory Allocation & Thread Injection',
-      mitreId: 'T1055',
-      technique: 'Process Injection',
-      targetLog: 'Sysmon Event ID 8 & Event ID 10',
-      eventIds: ['Sysmon 8', 'Sysmon 10', 'Sysmon 7'],
-      severity: 'Critical',
-      logicSummary:
-        'Detects unexpected VirtualAllocEx or WriteProcessMemory calls originating from unverified parent executables targeting critical system runtimes.',
-      sigmaSnippet: `title: Suspicious Remote Process Thread Creation\nlogsource:\n  product: windows\n  service: sysmon\ndetection:\n  selection:\n    EventID: 8\n    TargetImage|endswith:\n      - '\\lsass.exe'\n      - '\\explorer.exe'\n    StartFunction: 'LoadLibraryA'\n  condition: selection`,
-    },
-    {
-      id: 'RULE-T1558',
-      title: 'Kerberos Service Ticket Request with Downgraded RC4 Encryption',
-      mitreId: 'T1558.003',
-      technique: 'Steal or Forge Kerberos Tickets: Kerberoasting',
-      targetLog: 'Windows Security Event ID 4769',
-      eventIds: ['Security 4769'],
-      severity: 'High',
-      logicSummary:
-        'Detects requested Ticket Encryption Type 0x17 (RC4-HMAC) for service principals. Modern environments enforce AES-128 (0x12) or AES-256 (0x13).',
-      sigmaSnippet: `title: Kerberos RC4 Ticket Request Detection\nlogsource:\n  product: windows\n  service: security\ndetection:\n  selection:\n    EventID: 4769\n    TicketEncryptionType: '0x17'\n    ServiceName|contains: '$'\n  condition: selection`,
-    },
-    {
-      id: 'RULE-T1562',
-      title: 'Antivirus and EDR Security Service State Modification',
-      mitreId: 'T1562.001',
-      technique: 'Impair Defenses: Disable or Modify Tools',
-      targetLog: 'System Event ID 7036 & PowerShell 4104',
-      eventIds: ['System 7036', 'PowerShell 4104'],
-      severity: 'Critical',
-      logicSummary:
-        'Alerts when endpoint protection service status changes to STOPPED without change-management authorization.',
-      sigmaSnippet: `title: Security Service Termination Attempt\nlogsource:\n  product: windows\n  service: system\ndetection:\n  selection:\n    EventID: 7036\n    ServiceName|contains:\n      - 'WinDefend'\n      - 'Sentinel'\n      - 'CrowdStrike'\n  condition: selection`,
-    },
-  ];
+  const detectionRules: DetectionRule[] = MITRE_DETECTION_RULES;
+
+  const filteredTelemetryLogEvents = useMemo(() => {
+    const q = telemetryLogSearch.trim().toLowerCase();
+    return events.filter((evt) => {
+      const matchesCategory = telemetryCategoryFilter === 'All' || evt.category === telemetryCategoryFilter;
+      const matchesSeverity = telemetrySeverityFilter === 'all' || evt.severity === telemetrySeverityFilter;
+      const matchesSearch =
+        !q ||
+        evt.summary.toLowerCase().includes(q) ||
+        evt.source.toLowerCase().includes(q) ||
+        evt.target.toLowerCase().includes(q) ||
+        (evt.mitreRef || '').toLowerCase().includes(q) ||
+        evt.id.toLowerCase().includes(q);
+      return matchesCategory && matchesSeverity && matchesSearch;
+    });
+  }, [events, telemetryCategoryFilter, telemetrySeverityFilter, telemetryLogSearch]);
+
+  const TELEMETRY_PAGE_SIZE = 12;
+  const totalTelemetryPages = Math.max(1, Math.ceil(filteredTelemetryLogEvents.length / TELEMETRY_PAGE_SIZE));
+  const safeTelemetryPage = Math.min(telemetryPage, totalTelemetryPages);
+  const paginatedTelemetryLogEvents = useMemo(() => {
+    const start = (safeTelemetryPage - 1) * TELEMETRY_PAGE_SIZE;
+    return filteredTelemetryLogEvents.slice(start, start + TELEMETRY_PAGE_SIZE);
+  }, [filteredTelemetryLogEvents, safeTelemetryPage]);
+
+  const filteredDetectionRules = useMemo(() => {
+    const q = ruleSearchQuery.trim().toLowerCase();
+    return detectionRules.filter((rule) => {
+      const matchesTactic = ruleTacticFilter === 'ALL' || rule.tactic === ruleTacticFilter;
+      const matchesSeverity = ruleSeverityFilter === 'ALL' || rule.severity === ruleSeverityFilter;
+      const matchesQuery =
+        !q ||
+        rule.id.toLowerCase().includes(q) ||
+        rule.mitreId.toLowerCase().includes(q) ||
+        rule.title.toLowerCase().includes(q) ||
+        rule.technique.toLowerCase().includes(q) ||
+        rule.logicSummary.toLowerCase().includes(q) ||
+        (rule.actorGroups ?? []).some((a) => a.toLowerCase().includes(q));
+      return matchesTactic && matchesSeverity && matchesQuery;
+    });
+  }, [detectionRules, ruleTacticFilter, ruleSeverityFilter, ruleSearchQuery]);
+
+  const RULES_PAGE_SIZE = 10;
+  const totalRulePages = Math.max(1, Math.ceil(filteredDetectionRules.length / RULES_PAGE_SIZE));
+  const safeRulePage = Math.min(rulePage, totalRulePages);
+  const paginatedDetectionRules = useMemo(() => {
+    const start = (safeRulePage - 1) * RULES_PAGE_SIZE;
+    return filteredDetectionRules.slice(start, start + RULES_PAGE_SIZE);
+  }, [filteredDetectionRules, safeRulePage]);
 
   const newsletterDraft = {
     title: 'Cybersecurity Lab Findings & Research Bulletin',
@@ -1669,50 +1702,146 @@ function AegisDashboardContent() {
               </div>
 
               {/* Full Sensor Event Log */}
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
-                <h2 className="text-base font-semibold text-white mb-4">
-                  Full Hash-Chained Telemetry Event Log
-                </h2>
-                <div className="space-y-3">
-                  {events.map((evt) => (
-                    <div
-                      key={evt.id}
-                      onClick={() => {
-                        setSelectedEvent(evt);
-                        setEventAiTriage(null);
-                        setEventTriageError(null);
-                      }}
-                      className="p-4 rounded-lg bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition-colors cursor-pointer"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              evt.severity === 'nominal'
-                                ? 'bg-emerald-400'
-                                : evt.severity === 'warning'
-                                ? 'bg-amber-400'
-                                : 'bg-rose-400'
-                            }`}
-                          />
-                          <span className="font-mono text-xs font-semibold text-white">{evt.id}</span>
-                          <span className="text-slate-500">·</span>
-                          <span className="text-xs font-medium text-slate-300">{evt.source}</span>
-                        </div>
-                        <div className="flex items-center gap-3 text-xs text-slate-400 font-mono">
-                          <span>{evt.timestamp}</span>
-                          <span>{evt.category}</span>
-                        </div>
-                      </div>
-                      <p className="text-xs text-slate-200 font-medium">{evt.summary}</p>
-                      <p className="text-xs text-slate-400 mt-1">{evt.details}</p>
-                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-                        <span>Target: {evt.target}</span>
-                        {evt.eventHash && <span>SHA-256: {evt.eventHash.slice(0, 16)}...</span>}
-                      </div>
+              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-white">
+                      Full Hash-Chained Telemetry Event Log
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Showing {paginatedTelemetryLogEvents.length} of {filteredTelemetryLogEvents.length} filtered events ({events.length} total SHA-256 + HMAC sealed records)
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={telemetryLogSearch}
+                        onChange={(e) => {
+                          setTelemetryLogSearch(e.target.value);
+                          setTelemetryPage(1);
+                        }}
+                        placeholder="Search MITRE ID, source, summary..."
+                        className="pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-cyan-500"
+                      />
                     </div>
-                  ))}
+                    <select
+                      value={telemetryCategoryFilter}
+                      onChange={(e) => {
+                        setTelemetryCategoryFilter(
+                          e.target.value as 'All' | 'Network' | 'Integrity' | 'Cryptography' | 'Access'
+                        );
+                        setTelemetryPage(1);
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-hidden focus:border-cyan-500"
+                    >
+                      <option value="All">All Categories</option>
+                      <option value="Network">Network</option>
+                      <option value="Integrity">Integrity</option>
+                      <option value="Cryptography">Cryptography</option>
+                      <option value="Access">Access</option>
+                    </select>
+                    <select
+                      value={telemetrySeverityFilter}
+                      onChange={(e) => {
+                        setTelemetrySeverityFilter(
+                          e.target.value as 'all' | 'nominal' | 'warning' | 'critical'
+                        );
+                        setTelemetryPage(1);
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-hidden focus:border-cyan-500"
+                    >
+                      <option value="all">All Severities</option>
+                      <option value="critical">Critical</option>
+                      <option value="warning">Warning</option>
+                      <option value="nominal">Nominal</option>
+                    </select>
+                  </div>
                 </div>
+
+                <div className="space-y-3">
+                  {paginatedTelemetryLogEvents.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400 border border-slate-800/80 rounded-lg bg-slate-950/50">
+                      No hash-chained telemetry records match the active filter criteria.
+                    </div>
+                  ) : (
+                    paginatedTelemetryLogEvents.map((evt) => (
+                      <div
+                        key={evt.id}
+                        onClick={() => {
+                          setSelectedEvent(evt);
+                          setEventAiTriage(null);
+                          setEventTriageError(null);
+                        }}
+                        className="p-4 rounded-lg bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition-colors cursor-pointer"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                evt.severity === 'nominal'
+                                  ? 'bg-emerald-400'
+                                  : evt.severity === 'warning'
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-400'
+                              }`}
+                            />
+                            <span className="font-mono text-xs font-semibold text-white">{evt.id}</span>
+                            <span className="text-slate-500">·</span>
+                            <span className="text-xs font-medium text-slate-300">{evt.source}</span>
+                            {evt.mitreRef && (
+                              <>
+                                <span className="text-slate-600">·</span>
+                                <span className="font-mono text-[11px] text-cyan-300">{evt.mitreRef}</span>
+                              </>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 text-xs text-slate-400 font-mono">
+                            <span>{evt.timestamp}</span>
+                            <span>{evt.category}</span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-200 font-medium">{evt.summary}</p>
+                        <p className="text-xs text-slate-400 mt-1">{evt.details}</p>
+                        <div className="mt-2 pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                          <span>Target: {evt.target}</span>
+                          <div className="flex items-center gap-3">
+                            {evt.eventHash && <span>SHA-256: {evt.eventHash.slice(0, 16)}...</span>}
+                            {evt.hmacTag && <span>HMAC: {evt.hmacTag.slice(0, 12)}...</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {totalTelemetryPages > 1 && (
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
+                    <span className="text-slate-400 font-mono">
+                      Page {safeTelemetryPage} of {totalTelemetryPages}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeTelemetryPage <= 1}
+                        onClick={() => setTelemetryPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeTelemetryPage >= totalTelemetryPages}
+                        onClick={() => setTelemetryPage((p) => Math.min(totalTelemetryPages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1862,76 +1991,181 @@ function AegisDashboardContent() {
           {/* Tab 5: MITRE Detection Rules */}
           {activeTab === 'detection' && (
             <div className="space-y-6">
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
-                <div className="mb-4">
-                  <h2 className="text-base font-semibold text-white">
-                    Defensive Detection Engineering (MITRE ATT&CK Mappings)
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    SIEM correlation and Sigma blueprints mapped to active detection rules.
-                  </p>
+              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-white">
+                      Defensive Detection Engineering (MITRE ATT&amp;CK &amp; APT Mappings)
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {detectionRules.length} Sigma blueprints across {MITRE_TACTICS.length} Enterprise Tactics and {MITRE_APT_ACTORS.length} nation-state threat actor profiles, tuned for CVE/RCE &amp; zero-day defense.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={ruleSearchQuery}
+                        onChange={(e) => {
+                          setRuleSearchQuery(e.target.value);
+                          setRulePage(1);
+                        }}
+                        placeholder="Filter technique, CVE, or APT actor..."
+                        className="pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-cyan-500"
+                      />
+                    </div>
+                    <select
+                      value={ruleTacticFilter}
+                      onChange={(e) => {
+                        setRuleTacticFilter(e.target.value);
+                        setRulePage(1);
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-hidden focus:border-cyan-500"
+                    >
+                      <option value="ALL">All Tactics ({MITRE_TACTICS.length})</option>
+                      {MITRE_TACTICS.map((tactic) => (
+                        <option key={tactic} value={tactic}>
+                          {tactic}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={ruleSeverityFilter}
+                      onChange={(e) => {
+                        setRuleSeverityFilter(
+                          e.target.value as 'ALL' | 'Critical' | 'High' | 'Medium'
+                        );
+                        setRulePage(1);
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-hidden focus:border-cyan-500"
+                    >
+                      <option value="ALL">All Priorities</option>
+                      <option value="Critical">Critical</option>
+                      <option value="High">High</option>
+                      <option value="Medium">Medium</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pb-3 border-b border-slate-800">
+                  <span>
+                    Showing <strong className="text-white">{paginatedDetectionRules.length}</strong> of{' '}
+                    <strong className="text-cyan-300">{filteredDetectionRules.length}</strong> matching rules
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    Actors covered: Volt Typhoon · Salt Typhoon · APT29 · Sandworm · Lazarus · APT41 + {Math.max(0, MITRE_APT_ACTORS.length - 6)} more
+                  </span>
                 </div>
 
                 <div className="space-y-4">
-                  {detectionRules.map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="p-5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-cyan-300">
-                              {rule.mitreId}
-                            </span>
-                            <span className="text-slate-600">·</span>
-                            <h3 className="text-sm font-semibold text-white">{rule.title}</h3>
-                          </div>
-                          <p className="text-xs text-slate-400 mt-1">
-                            Technique: <span className="text-slate-300 font-medium">{rule.technique}</span> · Log:{' '}
-                            <span className="font-mono text-slate-300">{rule.targetLog}</span>
-                          </p>
-                        </div>
-
-                        <span
-                          className={`text-xs font-semibold ${
-                            rule.severity === 'Critical' ? 'text-rose-400' : 'text-amber-300'
-                          }`}
-                        >
-                          {rule.severity} Priority
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-slate-300 leading-relaxed">{rule.logicSummary}</p>
-
-                      <div className="relative mt-2">
-                        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-t-lg text-[11px] text-slate-400">
-                          <span>Sigma Detection Signature</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(rule.sigmaSnippet, rule.id, 'Sigma rule copied.')}
-                            className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                          >
-                            {copiedKey === rule.id ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                <span className="text-emerald-400">Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copy Rule</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <pre className="p-3 bg-slate-950 border-x border-b border-slate-800 rounded-b-lg font-mono text-xs text-slate-300 overflow-x-auto">
-                          {rule.sigmaSnippet}
-                        </pre>
-                      </div>
+                  {paginatedDetectionRules.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400 border border-slate-800/80 rounded-xl bg-slate-950/60">
+                      No MITRE detection rules match your active filter criteria.
                     </div>
-                  ))}
+                  ) : (
+                    paginatedDetectionRules.map((rule) => (
+                      <div
+                        key={rule.id}
+                        className="p-5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-semibold text-cyan-300">
+                                {rule.mitreId}
+                              </span>
+                              {rule.tactic && (
+                                <>
+                                  <span className="text-slate-600">·</span>
+                                  <span className="text-xs font-medium text-emerald-300">{rule.tactic}</span>
+                                </>
+                              )}
+                              <span className="text-slate-600">·</span>
+                              <h3 className="text-sm font-semibold text-white">{rule.title}</h3>
+                            </div>
+                            <p className="text-xs text-slate-400 mt-1">
+                              Technique: <span className="text-slate-300 font-medium">{rule.technique}</span> · Log:{' '}
+                              <span className="font-mono text-slate-300">{rule.targetLog}</span>
+                            </p>
+                            {rule.actorGroups && rule.actorGroups.length > 0 && (
+                              <p className="text-[11px] text-slate-400 mt-1 font-mono">
+                                Tracked Threat Groups: {rule.actorGroups.join(' · ')}
+                              </p>
+                            )}
+                          </div>
+
+                          <span
+                            className={`text-xs font-semibold shrink-0 ${
+                              rule.severity === 'Critical'
+                                ? 'text-rose-400'
+                                : rule.severity === 'High'
+                                ? 'text-amber-300'
+                                : 'text-cyan-300'
+                            }`}
+                          >
+                            {rule.severity} Priority
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-slate-300 leading-relaxed">{rule.logicSummary}</p>
+
+                        <div className="relative mt-2">
+                          <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-t-lg text-[11px] text-slate-400">
+                            <span>Sigma Detection Signature ({rule.id})</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(rule.sigmaSnippet, rule.id, 'Sigma rule copied.')}
+                              className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                            >
+                              {copiedKey === rule.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-emerald-400">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Copy Rule</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="p-3 bg-slate-950 border-x border-b border-slate-800 rounded-b-lg font-mono text-xs text-slate-300 overflow-x-auto">
+                            {rule.sigmaSnippet}
+                          </pre>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
+
+                {totalRulePages > 1 && (
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-800 text-xs">
+                    <span className="text-slate-400 font-mono">
+                      Page {safeRulePage} of {totalRulePages}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeRulePage <= 1}
+                        onClick={() => setRulePage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeRulePage >= totalRulePages}
+                        onClick={() => setRulePage((p) => Math.min(totalRulePages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

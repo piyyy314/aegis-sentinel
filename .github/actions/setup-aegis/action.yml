@@ -1,0 +1,21 @@
+name: Setup Aegis Sentinel Node Environment
+description: Configures Node.js with npm dependency caching and performs a clean lockfile install.
+
+inputs:
+  node-version:
+    description: Node.js version to install
+    required: false
+    default: '22'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js ${{ inputs.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+
+    - name: Install locked dependencies
+      shell: bash
+      run: npm ci --no-audit --no-fund

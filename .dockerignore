@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+coverage/
+release-artifacts/
+.env
+.env.*
+!.env.example
+.git/
+*.log
+.DS_Store

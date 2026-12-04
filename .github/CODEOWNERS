@@ -1,0 +1,10 @@
+# Default repository owners
+* @baalbek313
+
+# Security, cryptographic engines, and CI/CD pipelines require security review
+/server.ts @baalbek313
+/src/types/security.ts @baalbek313
+/scripts/verify-live.mjs @baalbek313
+/.github/ @baalbek313
+/SECURITY.md @baalbek313
+/Dockerfile @baalbek313

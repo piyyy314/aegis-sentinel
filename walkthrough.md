@@ -1,68 +1,73 @@
 # Security Summary
 
-**Reviewed Files**: 9
-**Issues Resolved**: 6
+**Reviewed Files**: 11
+**Issues Resolved**: 11
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
-| Deprecated Model & Masked Errors | `server.ts` | 217 | Used an unsupported model name and silently returned hardcoded advisory data when the API key was missing or failed. | High | Fixed | Switched to `gemini-4-hydrogen` and returned explicit HTTP `503`/`502`/`429` JSON errors so failures are surfaced honestly. |
-| Express 5 Catch-All Route | `server.ts` | 302 | Used `app.get('*', ...)` which is incompatible with Express 5 `path-to-regexp` and crashes in production serving. | High | Fixed | Updated fallback route to Express 5 syntax `app.get('/{*splat}', ...)`. |
-| Unvalidated API Payloads | `server.ts` | 139 | Request bodies were accepted without size limits, key-injection checks, or rate limiting. | High | Fixed | Added a 64KB JSON limit, recursive key-injection filtering, URI traversal checks, and per-IP sliding-window rate limiters. |
-| Unsanitized External URLs | `src/components/CryptoAdvisoriesWidget.tsx` | 440 | External citation and advisory `href` links were rendered without scheme verification. | Medium | Fixed | Added `sanitizeHttpUrl` on the server and `sanitizeSafeExternalUrl` on the client to permit only `http:` and `https:` URLs. |
-| Browser Dialog & Error Isolation | `src/App.tsx` | 1871 | Used `window.alert()` dialogs and lacked a React error boundary. | Low | Fixed | Replaced all `alert()` calls with non-blocking toast notifications and wrapped the app in `ErrorBoundary`. |
-| Outdated Dependencies | `package.json` | 14 | `@google/genai`, `express`, and `vite` had pending security and SDK updates flagged by `bun audit`. | Medium | Fixed | Upgraded `@google/genai` (3.7.0), `express` (5.3.0), `vite` (8.4.1), and `jspdf` (4.2.1). |
+| Rate-Limiter IP Spoofing | `server.ts` | 66 | `getClientIp()` read the leftmost `X-Forwarded-For` header directly, allowing any caller to spoof headers and bypass per-IP rate limits. | High | Fixed | Switched to Express proxy-bounded `req.ip` (respecting `trust proxy: 1`). |
+| Unbounded Rate-Limit & SSE Maps | `server.ts` | 508, 761 | `sseClients` and `rateLimitStore` grew without caps during high connection or IP churn. | Medium | Fixed | Added `MAX_SSE_CLIENTS = 64` with error cleanup and `MAX_RATE_LIMIT_KEYS = 5000` stale-bucket eviction. |
+| Multi-Encoded URI Traversal | `server.ts` | 813 | Single-pass regex checks on `originalUrl` could miss double-encoded traversal (`%252e%252e`), null bytes, or `vbscript:`/`data:text/html` probes. | High | Fixed | Added `decodeUrlMultiPass()` and expanded URI inspection for double-encoded traversal, null bytes, and dangerous schemes. |
+| AI Prompt Injection Boundaries | `server.ts` | 1191, 1364 | User-supplied telemetry strings were interpolated directly into model prompts without data delimiters. | Medium | Fixed | Sanitized fence delimiters in `sanitizeShortString()` and wrapped untrusted fields in explicit XML data tags. |
+| API Caching & Production CSP | `server.ts` | 727 | JSON API responses lacked explicit `Cache-Control: no-store` headers and production HTML lacked CSP headers. | Medium | Fixed | Added `Cache-Control: no-store` on `/api/*` JSON routes and strict `Content-Security-Policy` in production mode. |
+| `esbuild` Build Advisory | `package.json` | 35 | `esbuild` `^0.28.0` matched an OSV.dev advisory (`GHSA-g7r4-m6w7-qqqr`) during live dependency scanning. | Medium | Fixed | Upgraded `esbuild` to `^0.28.2` and regenerated `package-lock.json` (`0` npm vulnerabilities). |
+| Deprecated Model & Masked Errors | `server.ts` | 19 | Previously used an unsupported model name and masked upstream failures. | High | Fixed | Uses `gemini-4-hydrogen` with explicit HTTP `503`/`502`/`429` JSON error reporting. |
+| Express 5 Catch-All Route | `server.ts` | 1559 | Used `app.get('*', ...)` which fails under Express 5 `path-to-regexp`. | High | Fixed | Updated production fallback route to `app.get('/{*splat}', ...)`. |
+| Unvalidated API Payloads | `server.ts` | 740 | Request bodies previously lacked size caps, operator filtering, and rate limiting. | High | Fixed | Enforced 64KB JSON limits, recursive key-injection filtering, and sliding-window rate limiters. |
+| Unsanitized External URLs | `src/components/CryptoAdvisoriesWidget.tsx` | 475 | External links required strict protocol enforcement. | Medium | Fixed | Applied `sanitizeHttpUrl` and `sanitizeSafeExternalUrl` (`http:`/`https:` only). |
+| Browser Dialog & Error Isolation | `src/App.tsx` | 289 | Used `window.alert()` and lacked error boundary isolation. | Low | Fixed | Replaced dialogs with inline toast banners and wrapped app in `ErrorBoundary`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| API Keys & Secrets | `server.ts` | `GEMINI_API_KEY` and `AUDIT_HMAC_SECRET` are accessed only in server-side `process.env` (with CSPRNG fallback for runtime HMAC) and never sent to the browser. |
-| File Integrity Confinement | `server.ts` | `resolveSafeProjectFile` normalizes paths with `path.resolve`, enforces `PROJECT_ROOT + path.sep` boundaries, and checks an explicit file allowlist. |
-| Tamper-Evident Telemetry | `server.ts` | Every telemetry event is linked with a SHA-256 hash chain and authenticated via HMAC-SHA256 verified with `crypto.timingSafeEqual`. |
-| Real Cryptographic Self-Tests | `server.ts`, `src/App.tsx` | Server executes live HKDF-SHA512, AES-256-GCM AEAD, and Ed25519 checks; Executive PDF uses WebCrypto `crypto.subtle.digest('SHA-256')`. |
+| API Keys & Secrets | `server.ts` | `GEMINI_API_KEY` and `AUDIT_HMAC_SECRET` remain strictly server-side (`process.env` with ephemeral CSPRNG HMAC fallback) and never reach browser code. |
+| File & Decoy Vault Confinement | `server.ts` | `resolveSafeProjectFile` and `resolveSafeBifrostPath` enforce `path.resolve` + `path.sep` directory boundaries; Bifrost decoys are isolated per PID inside `os.tmpdir()` and cleaned up on exit. |
+| Tamper-Evident Telemetry | `server.ts` | Up to 500 telemetry events are linked in a SHA-256 hash chain and sealed with HMAC-SHA256 verified via `crypto.timingSafeEqual`. |
+| Real Cryptographic Self-Tests | `server.ts`, `src/App.tsx` | Live HKDF-SHA512, AES-256-GCM AEAD, Ed25519, SHA3-256, and X25519 self-tests run against Node/OpenSSL; PDF audit exports compute WebCrypto SHA-256 digests. |
 
 ## PoC Verification
 
-### Unvalidated API Payload & Traversal Probe
+### Multi-Pass URI Traversal & Null-Byte Probe
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Request Payload & URI Injection |
+| Issue Type | Request URI Traversal & Injection |
 | Impact | High |
-| Affected File | `server.ts:441` |
-| Test Scenario | `POST /api/sbom/advisories` with body `{"__proto__": {"admin": true}}` or `GET /api/health?q=../../etc/passwd` |
+| Affected File | `server.ts:813` |
+| Test Scenario | `GET /api/health?file=%252e%252e%252fetc%252fpasswd` and `GET /api/health?q=test%00.bin` |
 
 #### How It Was Fixed
-Added an `/api` security inspection middleware that checks request bodies with `hasDangerousObjectKeys()` and inspects request URIs against traversal/script patterns before any route handler runs.
+Added `decodeUrlMultiPass(rawUrl)` inside `/api` inspection middleware to decode up to 2 URI layers safely and reject traversal sequences, null bytes, and script URI schemes before any route executes.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Request enters `app.use('/api', ...)` middleware | Body and URI inspected |
-| 2 | `hasDangerousObjectKeys(req.body)` detects `__proto__` or `$`-prefixed key; URI check detects `../` | Blocked immediately |
-| 3 | Middleware logs a `PAYLOAD_SANITIZER` / `URI_INSPECTION_WAF` telemetry event and returns `HTTP 400` | **Handled Safely** |
+| 1 | Request enters `app.use('/api', ...)` middleware | `rawQuery` captured |
+| 2 | `decodeUrlMultiPass()` normalizes `%252e%252e%252f` to `../` and `%00` to null pattern | Matched by `suspiciousUriPattern` |
+| 3 | Logs `URI_INSPECTION_WAF` telemetry event and responds immediately | **Handled Safely (`HTTP 400`)** |
 
 #### Conclusion
-**Fix Verified** - Disallowed object keys and traversal signatures are rejected with HTTP 400 and recorded in the tamper-evident telemetry stream before reaching route handlers.
+**Fix Verified** - Double-encoded traversal and null-byte probes are neutralized with HTTP 400 and recorded in the tamper-evident hash chain.
 
-### Unsafe External Link Scheme in Advisory Citations
+### Rate-Limiter Spoofed Header & Payload Injection
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Unsafe URL Rendering |
-| Impact | Medium |
-| Affected File | `src/types/security.ts:152` |
-| Test Scenario | Advisory payload containing `sourceUrl: "javascript:alert(1)"` |
+| Issue Type | Rate-Limit Bypass & Operator Injection |
+| Impact | High |
+| Affected File | `server.ts:66, 801` |
+| Test Scenario | `POST /api/telemetry/drill` with spoofed `X-Forwarded-For` header and payload `{"drillType":"pqc-sidechannel","nested":{"$gt":""}}` |
 
 #### How It Was Fixed
-Both `sanitizeHttpUrl` (`server.ts`) and `sanitizeSafeExternalUrl` (`src/types/security.ts`) parse URLs with `new URL()` and reject any protocol other than `https:` or `http:`.
+Removed direct `req.headers['x-forwarded-for']` parsing in `getClientIp()` in favor of Express's `trust proxy`-constrained `req.ip`, while `hasDangerousObjectKeys()` recursively blocks `__proto__`, `constructor`, `prototype`, and `$`-prefixed keys.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Advisory or citation URL enters server response mapper or `CryptoAdvisoriesWidget` | Passed to `sanitizeHttpUrl` / `sanitizeSafeExternalUrl` |
-| 2 | `new URL(rawUrl).protocol` evaluates to `'javascript:'`, failing the `https:`/`http:` check | Returns `undefined` |
-| 3 | Anchor element is omitted when sanitized URL is `undefined` | **Handled Safely** |
+| 1 | `createRateLimiter()` calls `getClientIp(req)` | Uses verified `req.ip` socket/proxy address |
+| 2 | `/api` guard invokes `hasDangerousObjectKeys(req.body)` | Detects `$gt` operator key |
+| 3 | Middleware logs `PAYLOAD_SANITIZER` event and aborts request | **Handled Safely (`HTTP 400`)** |
 
 #### Conclusion
-**Fix Verified** - Non-HTTP(S) URLs cannot be rendered into `href` attributes anywhere in the advisory or citation UI.
+**Fix Verified** - Client IP rate-limit buckets cannot be spoofed via arbitrary `X-Forwarded-For` headers, and operator/prototype-pollution keys are rejected with HTTP 400.

@@ -1,0 +1,153 @@
+name: Build, Test & Deploy Aegis Sentinel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Target deployment environment
+        required: true
+        default: production
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-test:
+    name: Build, Audit & Live Security Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Aegis Node environment
+        uses: ./.github/actions/setup-aegis
+        with:
+          node-version: '22'
+
+      - name: Type-check TypeScript
+        run: npm run lint
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+      - name: Run npm high-severity vulnerability audit
+        run: npm audit --audit-level=high
+
+      - name: Execute live production integration & WAF tests
+        run: npm run test:live
+
+      - name: Upload verified production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-sentinel-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+
+  container-publish:
+    name: Build & Publish Production Container
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tags }}
+      image_digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build, verify & push container image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy Verified Production Container
+    runs-on: ubuntu-latest
+    needs: [build-and-test, container-publish]
+    environment:
+      name: ${{ github.event.inputs.target_environment || 'production' }}
+      url: ${{ vars.DEPLOYED_APP_URL || '' }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for live post-deploy check
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify published production container live
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
+          IMAGE_LOWER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          docker pull "$IMAGE_LOWER" || docker pull "${{ env.REGISTRY }}/$(echo "${{ env.IMAGE_NAME }}" | tr '[:upper:]' '[:lower:]'):latest"
+          CONTAINER_ID=$(docker run -d -p 3000:3000 -e NODE_ENV=production "$IMAGE_LOWER")
+          trap 'docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
+          node scripts/verify-live.mjs --url=http://127.0.0.1:3000
+
+      - name: Trigger external deployment webhook (if configured)
+        if: ${{ secrets.DEPLOY_WEBHOOK_URL != '' }}
+        env:
+          DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          DEPLOY_WEBHOOK_TOKEN: ${{ secrets.DEPLOY_WEBHOOK_TOKEN }}
+        run: |
+          curl -fsSL -X POST "$DEPLOY_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${DEPLOY_WEBHOOK_TOKEN}" \
+            -d "{\"sha\":\"${{ github.sha }}\",\"environment\":\"${{ github.event.inputs.target_environment || 'production' }}\",\"digest\":\"${{ needs.container-publish.outputs.image_digest }}\"}"
+
+      - name: Verify live remote endpoint (if DEPLOYED_APP_URL is configured)
+        if: ${{ vars.DEPLOYED_APP_URL != '' }}
+        run: node scripts/verify-live.mjs --url="${{ vars.DEPLOYED_APP_URL }}"

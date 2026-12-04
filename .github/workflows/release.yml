@@ -1,0 +1,46 @@
+name: Release Bundle & SBOM Attestation
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-package:
+    name: Build, Verify & Package Release Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Aegis environment
+        uses: ./.github/actions/setup-aegis
+        with:
+          node-version: '22'
+
+      - name: Verify TypeScript & production build
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Run live server security & Bifrost verification
+        run: npm run test:live
+
+      - name: Generate CycloneDX SBOM & SHA-256 release manifests
+        run: |
+          mkdir -p release-artifacts
+          npm sbom --sbom-format=cyclonedx > release-artifacts/aegis-sentinel-sbom.cdx.json
+          cp -r dist release-artifacts/dist
+          (cd release-artifacts && find . -type f ! -name 'SHA256SUMS.txt' | sort | xargs sha256sum > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Upload verified release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-sentinel-release-${{ github.run_number }}
+          path: release-artifacts/
+          retention-days: 30

@@ -38,7 +38,9 @@ export interface DetectionRule {
   id: string;
   title: string;
   mitreId: string;
+  tactic?: string;
   technique: string;
+  actorGroups?: string[];
   targetLog: string;
   eventIds: string[];
   severity: 'High' | 'Medium' | 'Critical';
