@@ -1,0 +1,25 @@
+name: Sync Repository Labels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/dependabot.yml'
+      - '.github/workflows/labels.yml'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync-labels:
+    name: Ensure Dependabot Tracking Labels Exist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or update Dependabot labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create "dependencies" --color "0366d6" --description "Pull requests that update a dependency file" --force
+          gh label create "security" --color "d73a4a" --description "Security vulnerability patches and hardening updates" --force
