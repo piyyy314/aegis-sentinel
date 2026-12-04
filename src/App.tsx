@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -21,57 +21,45 @@ import {
   Menu,
   X,
   ArrowUpRight,
-  Filter,
-  Lock,
   HardDrive,
   Cpu,
   Copy,
   Check,
   Radio,
-  FileCheck,
-  ChevronRight,
-  Layers,
-  Database,
   FileText,
   TrendingUp,
-  TrendingDown,
-  Calendar,
   Zap,
-  Printer,
   Sparkles,
-  ExternalLink,
-  Play,
-  Pause,
-  ChevronUp,
-  ChevronDown,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Flame,
-  RotateCcw,
-  Maximize2,
-  Minimize2
+  Atom
 } from 'lucide-react';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
-  Bar,
-  ComposedChart
+  Legend
 } from 'recharts';
 import { jsPDF } from 'jspdf';
-
-// ============================================================================
-// Types
-// ============================================================================
-
-export type SecurityStatus = 'nominal' | 'warning' | 'critical' | 'neutral';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ActiveThreatConsole } from './components/ActiveThreatConsole';
+import { CryptoAdvisoriesWidget } from './components/CryptoAdvisoriesWidget';
+import { QuantumStealthPanel } from './components/QuantumStealthPanel';
+import { QuantumStealthPing } from './components/QuantumStealthPing';
+import type {
+  SecurityStatus,
+  TelemetryEvent,
+  CryptoSBOMItem,
+  DetectionRule,
+  AlertTrendPoint,
+  OverviewMetricsResponse,
+  FimCheckResult,
+  BifrostAntiTamperStatus,
+  CryptoSelfAuditResult,
+  AiForensicAnalysis
+} from './types/security';
 
 export interface DashboardCardProps {
   title: string;
@@ -94,56 +82,6 @@ export interface DashboardCardProps {
   onClick?: () => void;
 }
 
-interface TelemetryEvent {
-  id: string;
-  timestamp: string;
-  source: string;
-  category: 'Network' | 'Integrity' | 'Cryptography' | 'Access';
-  severity: 'nominal' | 'warning' | 'critical';
-  summary: string;
-  target: string;
-  details: string;
-  mitreRef?: string;
-}
-
-interface CryptoSBOMItem {
-  id: string;
-  component: string;
-  version: string;
-  primitive: string;
-  algorithmClass: 'Legacy Classical' | 'Symmetric Standard' | 'Post-Quantum (NIST FIPS 203/204)' | 'Hybrid KEM';
-  riskLevel: 'Critical' | 'Moderate' | 'Compliant';
-  timelineTarget: string;
-  recommendedAction: string;
-}
-
-interface DetectionRule {
-  id: string;
-  title: string;
-  mitreId: string;
-  technique: string;
-  targetLog: string;
-  eventIds: string[];
-  severity: 'High' | 'Medium' | 'Critical';
-  logicSummary: string;
-  sigmaSnippet: string;
-}
-
-export interface AlertTrendPoint {
-  day: string;
-  fullDate: string;
-  criticalAlerts: number;
-  warnings: number;
-  mitigated: number;
-  scansBlocked: number;
-  peakVector?: string;
-  notes?: string;
-}
-
-// ============================================================================
-// Reusable DashboardCard Component
-// ============================================================================
-
 export function DashboardCard({
   title,
   value,
@@ -157,11 +95,10 @@ export function DashboardCard({
   className = '',
   onClick,
 }: DashboardCardProps) {
-  // Semantic status configuration compliant with accessibility (text + icon, no hue alone)
   const statusConfig = {
     nominal: {
       border: 'border-emerald-500/20 hover:border-emerald-500/40',
-      badgeBg: 'bg-emerald-950/40 text-emerald-400 border border-emerald-800/40',
+      badgeBg: 'text-emerald-400',
       iconColor: 'text-emerald-400',
       iconBg: 'bg-emerald-950/50 border border-emerald-800/30',
       indicator: 'bg-emerald-400',
@@ -170,7 +107,7 @@ export function DashboardCard({
     },
     warning: {
       border: 'border-amber-500/20 hover:border-amber-500/40',
-      badgeBg: 'bg-amber-950/40 text-amber-300 border border-amber-800/40',
+      badgeBg: 'text-amber-300',
       iconColor: 'text-amber-400',
       iconBg: 'bg-amber-950/50 border border-amber-800/30',
       indicator: 'bg-amber-400',
@@ -179,7 +116,7 @@ export function DashboardCard({
     },
     critical: {
       border: 'border-rose-500/20 hover:border-rose-500/40',
-      badgeBg: 'bg-rose-950/40 text-rose-300 border border-rose-800/40',
+      badgeBg: 'text-rose-300',
       iconColor: 'text-rose-400',
       iconBg: 'bg-rose-950/50 border border-rose-800/30',
       indicator: 'bg-rose-400',
@@ -188,7 +125,7 @@ export function DashboardCard({
     },
     neutral: {
       border: 'border-slate-800 hover:border-slate-700',
-      badgeBg: 'bg-slate-900 text-slate-300 border border-slate-800',
+      badgeBg: 'text-slate-300',
       iconColor: 'text-slate-400',
       iconBg: 'bg-slate-900 border border-slate-800',
       indicator: 'bg-slate-400',
@@ -207,53 +144,36 @@ export function DashboardCard({
       } ${onClick ? 'cursor-pointer hover:bg-slate-900/90' : ''} ${className}`}
     >
       <div>
-        {/* Top Header Row */}
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="flex items-center gap-3">
             <div className={`p-2.5 rounded-lg ${statusConfig.iconBg}`}>
               <Icon className={`w-5 h-5 ${statusConfig.iconColor}`} />
             </div>
             <div>
-              <p className="text-xs font-medium tracking-wide uppercase text-slate-400">
-                {title}
-              </p>
+              <p className="text-xs font-medium tracking-wide uppercase text-slate-400">{title}</p>
               {statusLabel && (
                 <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                   <span className={`w-1.5 h-1.5 rounded-full ${statusConfig.indicator}`} />
-                  <span className="text-slate-300 font-medium">
-                    {statusLabel}
-                  </span>
+                  <span className="text-slate-300 font-medium">{statusLabel}</span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Status Label Box */}
-          <div
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-tight ${statusConfig.badgeBg}`}
-          >
-            <StatusIcon className="w-3 h-3 shrink-0" />
+          <div className={`flex items-center gap-1 text-[11px] font-medium ${statusConfig.badgeBg}`}>
+            <StatusIcon className="w-3.5 h-3.5 shrink-0" />
             <span>{statusLabel || statusConfig.defaultLabel}</span>
           </div>
         </div>
 
-        {/* Primary Metric Value */}
         <div className="my-2">
-          <div className="text-3xl font-bold tracking-tight text-white font-mono">
-            {value}
-          </div>
-          {subtitle && (
-            <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              {subtitle}
-            </p>
-          )}
+          <div className="text-3xl font-bold tracking-tight text-white font-mono">{value}</div>
+          {subtitle && <p className="text-xs text-slate-400 mt-1 leading-relaxed">{subtitle}</p>}
         </div>
       </div>
 
-      {/* Children Content (Breakdown, bars, mini sparklines) */}
       {children && <div className="mt-3 pt-3 border-t border-slate-800/80">{children}</div>}
 
-      {/* Footer / Trend / Action Row */}
       {(trend || action) && (
         <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-800/60 text-xs">
           {trend ? (
@@ -279,7 +199,7 @@ export function DashboardCard({
                 e.stopPropagation();
                 action.onClick();
               }}
-              className="px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700/80 rounded transition-colors"
+              className="px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700/80 rounded transition-colors cursor-pointer"
             >
               {action.label}
             </button>
@@ -290,837 +210,73 @@ export function DashboardCard({
   );
 }
 
-// ============================================================================
-// Active Threat Console Component
-// ============================================================================
-
-export interface StreamThreatEvent {
-  id: string;
-  timestamp: string;
-  source: string;
-  category: 'Network' | 'Integrity' | 'Cryptography' | 'Access';
-  severity: 'nominal' | 'warning' | 'critical';
-  summary: string;
-  target: string;
-  details: string;
-  mitreRef?: string;
-  rawPayload?: string;
+async function computeSha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
 }
 
-export interface ActiveThreatConsoleProps {
-  onEventStreamed?: (event: StreamThreatEvent) => void;
-  onInspectEvent?: (event: TelemetryEvent) => void;
-  className?: string;
-}
-
-const STREAM_TELEMETRY_TEMPLATES: Omit<StreamThreatEvent, 'id' | 'timestamp'>[] = [
+const DEFAULT_CRYPTO_INVENTORY: CryptoSBOMItem[] = [
   {
-    source: 'AEGIS_LATTICE_CORE',
-    category: 'Cryptography',
-    severity: 'nominal',
-    summary: 'ML-KEM-768 polynomial vector key decapsulation validated on edge enclave',
-    target: 'KEM Edge Cluster #02',
-    details: 'NIST FIPS 203 lattice coordinates verified. Matrix noise variance well within nominal range.',
-    mitreRef: 'M1041 (Encrypt Sensitive Information)',
-    rawPayload: 'ML_KEM_768_CIPHERTEXT: [POLY_DEG: 256, Q: 3329] -> SHA3_256_SS_VALID',
+    id: 'CSB-01',
+    component: 'OpenSSL Crypto Core',
+    version: '3.2.1-pqc-preview',
+    primitive: 'ML-KEM-768 (Kyber)',
+    algorithmClass: 'Post-Quantum (NIST FIPS 203/204)',
+    riskLevel: 'Compliant',
+    timelineTarget: 'NIST 2026 Target Met',
+    recommendedAction: 'Maintain current post-quantum key encapsulation baseline.',
   },
   {
-    source: 'EDR_KERNEL_WATCHDOG',
-    category: 'Integrity',
-    severity: 'critical',
-    summary: 'Memory Process Doppelgänging signature intercepted on host worker-08',
-    target: 'NTFS Transactional Manager (TxF) -> svchost.exe',
-    details: 'Attempted stealthy process replacement prior to commit. Hardware-assisted breakpoint guard blocked write.',
-    mitreRef: 'T1055.012 (Process Doppelgänging)',
-    rawPayload: 'TAMPER_ALERT: NtCreateSection over transacted file -> ACCESS_DENIED',
+    id: 'CSB-02',
+    component: 'VSAT Firmware Boot Signer',
+    version: '2.14.0',
+    primitive: 'RSA-2048 / SHA-256',
+    algorithmClass: 'Legacy Classical',
+    riskLevel: 'Critical',
+    timelineTarget: 'Deprecate by Q4 2026',
+    recommendedAction:
+      'Transition root-of-trust firmware signature to ML-DSA-65 (Dilithium) or stateful hash-based LMS.',
   },
   {
-    source: 'BGP_RPKI_MONITOR',
-    category: 'Network',
-    severity: 'nominal',
-    summary: 'Route Origin Authorization (ROA) cryptographically validated on AS209845',
-    target: 'Core Peering Transit Gateway',
-    details: 'BGP prefix 198.51.100.0/24 verified against cryptographic trust anchor. Zero route hijacking.',
-    mitreRef: 'T1584.004 (Compromise Infrastructure)',
-    rawPayload: 'RPKI_VALIDATION: TRUST_ANCHOR=ARIN_TAL | ROA_STATUS=VALID_CRYPTOGRAPHIC',
+    id: 'CSB-03',
+    component: 'Payload Storage Engine',
+    version: '1.8.4',
+    primitive: 'AES-256-GCM',
+    algorithmClass: 'Symmetric Standard',
+    riskLevel: 'Compliant',
+    timelineTarget: 'Safe through 2035+',
+    recommendedAction: '256-bit symmetric strength provides adequate quantum margin against Grover search.',
   },
   {
-    source: 'EDR_SYSCALL_HOOK',
-    category: 'Integrity',
-    severity: 'critical',
-    summary: 'Hardware-assisted unhooking attempt detected targeting ntdll.dll in memory',
-    target: 'Core Telemetry Host [PID: 4912]',
-    details: 'Junk code / entropy manipulation detected on syscall stubs. Restored legitimate EDR hook table.',
-    mitreRef: 'T1562.001 (Impair Defenses: Disable or Modify Tools)',
-    rawPayload: 'EAT_TAMPER: Syscall 0x0018 stub overwrite attempt -> RESTORED_FROM_NATIVE',
+    id: 'CSB-04',
+    component: 'Inter-Satellite Tunnel Gateway',
+    version: '4.1.0',
+    primitive: 'X25519 + Kyber-768 Hybrid',
+    algorithmClass: 'Hybrid KEM',
+    riskLevel: 'Compliant',
+    timelineTarget: 'NIST Standardized',
+    recommendedAction: 'Combines classical elliptic curve security with post-quantum lattice resilience.',
   },
   {
-    source: 'FIPS_204_VERIFIER',
-    category: 'Cryptography',
-    severity: 'nominal',
-    summary: 'ML-DSA-65 (Dilithium) digital signature verified on root satellite firmware',
-    target: 'VSAT Firmware Partition A',
-    details: 'Post-quantum signature mathematical validation passed with zero modulus relaxation.',
-    mitreRef: 'M1045 (Code Signing)',
-    rawPayload: 'FIPS204_SIG: ML-DSA-65 [MATRIX_K: 6, L: 5] -> VALID_ATTESTATION',
-  },
-  {
-    source: 'VSAT_RF_MONITOR',
-    category: 'Network',
-    severity: 'warning',
-    summary: 'High-frequency micro-Doppler RF phase jitter detected on 14.25 GHz uplink band',
-    target: 'Orbital Transponder Primary Feed',
-    details: 'Carrier frequency anomaly offset of +0.038 Hz observed. SDR adaptive beamforming adjusted.',
-    mitreRef: 'T1499 (Endpoint Denial of Service)',
-    rawPayload: 'RF_PHASE_SDR: CARRIER=14.25GHz | PHASE_NOISE=-92dBc/Hz | AUTO_CORRECT=ON',
-  },
-  {
-    source: 'DNS_COVERT_DEFENSE',
-    category: 'Network',
-    severity: 'warning',
-    summary: 'High-entropy base64 DNS TXT query volume exceeded baseline threshold',
-    target: 'Internal DNS Resolver 10.0.0.53',
-    details: 'Potential DNS exfiltration tunnel. Outbound resolution throttled and payload logged.',
-    mitreRef: 'T1071.004 (Application Layer Protocol: DNS)',
-    rawPayload: 'DNS_EXFIL_HEURISTIC: TXT_BURST=14req/s | ENTROPY=5.12bits | STATUS=THROTTLED',
-  },
-  {
-    source: 'SIEM_CORRELATOR',
-    category: 'Access',
-    severity: 'critical',
-    summary: 'Pass-the-Hash / NTLM relay attempt blocked on telemetry ingestion bridge',
-    target: 'API Edge Gateway (10.10.4.19)',
-    details: 'Cross-protocol NTLM authentication reflection detected from untrusted perimeter subnet.',
-    mitreRef: 'T1550.002 (Pass the Hash)',
-    rawPayload: 'AUTH_TAMPER: NTLM_CHALLENGE_RELAY -> EPA_REJECTED (Extended Protection for Auth)',
-  },
-  {
-    source: 'CONTAINER_SELINUX_GUARD',
-    category: 'Integrity',
-    severity: 'nominal',
-    summary: 'Container isolation boundary enforcement validated on Kubernetes worker #06',
-    target: 'Worker Node Pod k8s-crypto-pqc-9f',
-    details: 'AppArmor and seccomp profiles verified active. All disallowed system calls trapped.',
-    rawPayload: 'SECCOMP_AUDIT: SYS_PTRACE=DENIED | SYS_CHROOT=RESTRICTED | STATUS=NOMINAL',
-  },
-  {
-    source: 'QKD_SIMULATOR_CORE',
-    category: 'Cryptography',
-    severity: 'nominal',
-    summary: 'Simulated quantum key distribution stream generated 1024-bit quantum-safe entropy pool',
-    target: 'Hardware Security Module (HSM-01)',
-    details: 'BB84 protocol simulation confirmed 0.002 quantum bit error rate (QBER), well within threshold.',
-    mitreRef: 'M1041 (Encrypt Sensitive Information)',
-    rawPayload: 'QBER_METRIC: 0.2% [THRESHOLD: < 11%] -> 1024_BIT_KEY_DISTRIBUTED',
+    id: 'CSB-05',
+    component: 'Internal API Gateway Auth',
+    version: '0.9.8 (Legacy)',
+    primitive: 'ECDSA P-256',
+    algorithmClass: 'Legacy Classical',
+    riskLevel: 'Critical',
+    timelineTarget: 'Phase-out Mandatory',
+    recommendedAction:
+      'Vulnerable to polynomial-time Shor factorization on FTQC hardware. Upgrade to ML-DSA-65.',
   },
 ];
 
-export function ActiveThreatConsole({
-  onEventStreamed,
-  onInspectEvent,
-  className = '',
-}: ActiveThreatConsoleProps) {
-  const [isStreaming, setIsStreaming] = useState(true);
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  const [typingSpeed, setTypingSpeed] = useState<'normal' | 'fast' | 'turbo'>('normal');
-  const [soundEnabled, setSoundEnabled] = useState(false);
-  const [streamFilter, setStreamFilter] = useState<'all' | 'critical' | 'warning'>('all');
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [copiedSuccess, setCopiedSuccess] = useState(false);
-  const [hasAlertFlash, setHasAlertFlash] = useState(false);
-
-  const [streamHistory, setStreamHistory] = useState<StreamThreatEvent[]>([
-    {
-      id: 'THR-8941',
-      timestamp: '13:48:21.104',
-      source: 'AEGIS_FIM_CORE',
-      category: 'Integrity',
-      severity: 'nominal',
-      summary: 'Verified cryptographic hashes on 38 mission-critical configs',
-      target: '/etc/satcom/modem_gateway.conf',
-      details: 'Automated SHA-256 integrity baseline match. Zero unauthorized drift detected across protected root partition.',
-      rawPayload: 'SHA256: 7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069 [MATCH 100%]',
-    },
-    {
-      id: 'THR-8940',
-      timestamp: '13:45:09.482',
-      source: 'VSAT_RF_MONITOR',
-      category: 'Network',
-      severity: 'warning',
-      summary: 'Carrier signal SNR dropped by 1.8 dB on secondary Ku-band transponder',
-      target: 'Transponder 4B (Downlink 11.74 GHz)',
-      details: 'Minor atmospheric attenuation or orbital drift. Micro-Doppler signature remained within baseline nominal tolerances.',
-      rawPayload: 'FREQ: 11.742GHz | SNR: 14.2dB -> 12.4dB | DOPPLER_DEV: +0.014 rad',
-    },
-    {
-      id: 'THR-8939',
-      timestamp: '13:42:33.891',
-      source: 'HONEYPOT_SENTRY',
-      category: 'Access',
-      severity: 'nominal',
-      summary: 'Probing connection dropped and logged on isolated trap port 22222',
-      target: '198.51.100.84 -> Port 22222',
-      details: 'Adversary scanner received synthetic banner. Immediate rate-limiting and temporary IP quarantine rule enacted.',
-      rawPayload: 'SRC: 198.51.100.84:55120 | SYN_FLAG | BANNER: OpenSSH_7.4p1-decoy',
-    },
-    {
-      id: 'THR-8938',
-      timestamp: '13:30:14.318',
-      source: 'CRYPTO_AUDIT_DAEMON',
-      category: 'Cryptography',
-      severity: 'warning',
-      summary: 'Internal microservice negotiated TLS 1.2 with legacy RSA-2048 key exchange',
-      target: 'auth-service.internal:8443',
-      details: 'Identified non-PQC cipher suite (TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384). Flagged for mandatory migration to ML-KEM/Kyber-768 hybrid.',
-      mitreRef: 'M1041 (Encrypt Sensitive Information)',
-      rawPayload: 'CIPHER_SUITE: 0xC030 (TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) [NON-PQC]',
-    },
-    {
-      id: 'THR-8937',
-      timestamp: '13:12:05.902',
-      source: 'SIEM_CORRELATOR',
-      category: 'Access',
-      severity: 'critical',
-      summary: 'High-frequency Kerberos TGS request with RC4-HMAC ticket encryption',
-      target: 'Active Directory Domain Controller (Event ID 4769)',
-      details: 'Potential credential audit probe / Kerberoasting reconnaissance. User account: svc_satcom_telemetry. SIEM rule triggered threshold alert.',
-      mitreRef: 'T1558.003 (Steal or Forge Kerberos Tickets)',
-      rawPayload: 'KERBEROS_ENC_TYPE: 0x17 (RC4-HMAC) | TGS-REQ SPN: MSSQLSvc/db01.corp',
-    },
-  ]);
-
-  const [currentEvent, setCurrentEvent] = useState<StreamThreatEvent>({
-    id: 'THR-8942',
-    timestamp: '13:50:02.148',
-    source: 'AEGIS_SENTINEL_MONITOR',
-    category: 'Network',
-    severity: 'nominal',
-    summary: 'Active threat stream telemetry link established with local sensor daemon',
-    target: 'Local Sensor Daemon /dev/telemetry0',
-    details: 'Continuous real-time threat ingestion bus listening on IPC domain socket.',
-    rawPayload: 'BUS_LINK: ACTIVE_STREAM_INITIALIZED [BUFFER_SIZE: 1024KB]',
-  });
-
-  const [displayedText, setDisplayedText] = useState('');
-  const [isTyping, setIsTyping] = useState(true);
-
-  const templateIndexRef = useRef(0);
-  const eventCounterRef = useRef(8943);
-  const terminalBottomRef = useRef<HTMLDivElement>(null);
-  const charIndexRef = useRef(0);
-
-  // Audio synthesizer feedback for cyber typewriter clicks
-  const playAudioFeedback = useCallback(
-    (isCritical = false) => {
-      if (!soundEnabled) return;
-      try {
-        const AudioContextClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioContextClass) return;
-        const ctx = new AudioContextClass();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        if (isCritical) {
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(880, ctx.currentTime);
-          osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.12);
-          gain.gain.setValueAtTime(0.04, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.12);
-        } else {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(750 + Math.random() * 150, ctx.currentTime);
-          gain.gain.setValueAtTime(0.015, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.025);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.025);
-        }
-      } catch {
-        // Audio policy restrictions ignored
-      }
-    },
-    [soundEnabled]
-  );
-
-  // Full formatted line for typewriter
-  const fullTextToType = useMemo(() => {
-    if (!currentEvent) return '';
-    const mitre = currentEvent.mitreRef ? ` [${currentEvent.mitreRef}]` : '';
-    return `[${currentEvent.timestamp}] [${currentEvent.severity.toUpperCase()}] [${currentEvent.source}] -> ${currentEvent.target}${mitre} :: ${currentEvent.summary}`;
-  }, [currentEvent]);
-
-  // Typewriter speed milliseconds per char
-  const charDelay = useMemo(() => {
-    if (typingSpeed === 'turbo') return 4;
-    if (typingSpeed === 'fast') return 12;
-    return 24;
-  }, [typingSpeed]);
-
-  // Typewriter streaming loop
-  useEffect(() => {
-    if (!isStreaming) return;
-
-    let timeoutId: NodeJS.Timeout;
-
-    if (isTyping) {
-      if (charIndexRef.current < fullTextToType.length) {
-        timeoutId = setTimeout(() => {
-          charIndexRef.current += 1;
-          setDisplayedText(fullTextToType.slice(0, charIndexRef.current));
-
-          // Periodic click sound on word boundaries
-          if (charIndexRef.current % 4 === 0) {
-            playAudioFeedback(currentEvent.severity === 'critical');
-          }
-        }, charDelay);
-      } else {
-        // Completed typing this line
-        setIsTyping(false);
-
-        // Pause before pushing to history and starting next line
-        const readPause = typingSpeed === 'turbo' ? 600 : typingSpeed === 'fast' ? 1400 : 2500;
-        timeoutId = setTimeout(() => {
-          // Push to history
-          setStreamHistory((prev) => [currentEvent, ...prev.slice(0, 99)]);
-          onEventStreamed?.(currentEvent);
-
-          // Prepare next event
-          const template =
-            STREAM_TELEMETRY_TEMPLATES[
-              templateIndexRef.current % STREAM_TELEMETRY_TEMPLATES.length
-            ];
-          templateIndexRef.current += 1;
-          eventCounterRef.current += 1;
-
-          const now = new Date();
-          const timeStr = `${now.toLocaleTimeString('en-GB')}.${String(
-            now.getMilliseconds()
-          ).padStart(3, '0')}`;
-
-          const nextEvt: StreamThreatEvent = {
-            ...template,
-            id: `THR-${eventCounterRef.current}`,
-            timestamp: timeStr,
-          };
-
-          charIndexRef.current = 0;
-          setCurrentEvent(nextEvt);
-          setDisplayedText('');
-          setIsTyping(true);
-        }, readPause);
-      }
-    }
-
-    return () => clearTimeout(timeoutId);
-  }, [
-    isStreaming,
-    isTyping,
-    fullTextToType,
-    charDelay,
-    currentEvent,
-    typingSpeed,
-    onEventStreamed,
-    playAudioFeedback,
-  ]);
-
-  // Auto-scroll terminal history to top or bottom
-  useEffect(() => {
-    if (autoScroll && !isCollapsed) {
-      terminalBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [streamHistory, autoScroll, isCollapsed]);
-
-  // Inject Critical Threat Simulation handler
-  const handleInjectThreat = () => {
-    setHasAlertFlash(true);
-    setTimeout(() => setHasAlertFlash(false), 1600);
-    playAudioFeedback(true);
-
-    eventCounterRef.current += 1;
-    const now = new Date();
-    const timeStr = `${now.toLocaleTimeString('en-GB')}.${String(
-      now.getMilliseconds()
-    ).padStart(3, '0')}`;
-
-    const criticalInjections = [
-      {
-        source: 'AEGIS_LATTICE_COPROCESSOR',
-        category: 'Cryptography' as const,
-        severity: 'critical' as const,
-        summary:
-          'Quantum side-channel collision attempt detected on Kyber-768 lattice coprocessor - Hardware unhooking neutralized',
-        target: 'Crypto Accelerator FPGA #01',
-        details:
-          'High-frequency electromagnetic side-channel emission anomaly detected during polynomial NTT multiplication. Clock jitter active mitigation engaged.',
-        mitreRef: 'T1055 (Process Injection)',
-        rawPayload: 'EM_FAULT_DETECTION: CLOCK_GLITCH_BLOCKED [STATUS: AUTONOMOUS_QUARANTINE]',
-      },
-      {
-        source: 'SIEM_CORRELATOR',
-        category: 'Access' as const,
-        severity: 'critical' as const,
-        summary:
-          'Kerberoasting ticket-granting probe with RC4 encryption burst detected across 6 administrative SPNs',
-        target: 'Active Directory KDC (Port 88)',
-        details:
-          'Automated adversary tool requested ticket hashes for offline cracking. IP connection dropped and SPN account passphrases rotated.',
-        mitreRef: 'T1558.003 (Steal or Forge Kerberos Tickets)',
-        rawPayload: 'TGS_BURST: SPN_COUNT=6 | ENC_TYPE=RC4_HMAC | MITIGATION=ACCOUNT_CONTAINED',
-      },
-      {
-        source: 'EDR_BEHAVIOR_ANALYZER',
-        category: 'Integrity' as const,
-        severity: 'critical' as const,
-        summary:
-          'Process Doppelgänging memory transaction rollback attempt intercepted on core node',
-        target: 'Worker Kernel Memory / svchost.exe',
-        details:
-          'Transactional NTFS section creation intercepted before commit. Process memory flushed and threat signature cataloged.',
-        mitreRef: 'T1055.012 (Process Doppelgänging)',
-        rawPayload: 'TXF_ROLLBACK: ANOMALY_SEVERITY_10 [TRAPPED_IN_SANDBOX]',
-      },
-    ];
-
-    const chosen = criticalInjections[eventCounterRef.current % criticalInjections.length];
-    const urgentEvt: StreamThreatEvent = {
-      ...chosen,
-      id: `THR-${eventCounterRef.current}`,
-      timestamp: timeStr,
-    };
-
-    charIndexRef.current = 0;
-    setCurrentEvent(urgentEvt);
-    setDisplayedText('');
-    setIsTyping(true);
-    if (!isStreaming) setIsStreaming(true);
-  };
-
-  // Filtered terminal history
-  const filteredHistory = useMemo(() => {
-    return streamHistory.filter((item) => {
-      const matchesFilter =
-        streamFilter === 'all'
-          ? true
-          : streamFilter === 'critical'
-          ? item.severity === 'critical'
-          : item.severity === 'critical' || item.severity === 'warning';
-
-      const matchesSearch =
-        searchTerm === ''
-          ? true
-          : item.summary.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.source.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.target.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.id.toLowerCase().includes(searchTerm.toLowerCase());
-
-      return matchesFilter && matchesSearch;
-    });
-  }, [streamHistory, streamFilter, searchTerm]);
-
-  // Copy raw console logs
-  const handleCopyLogs = () => {
-    const textLines = streamHistory.map(
-      (e) =>
-        `[${e.timestamp}] [${e.severity.toUpperCase()}] [${e.source}] Target: ${e.target} - ${e.summary} | Payload: ${e.rawPayload || 'N/A'}`
-    );
-    navigator.clipboard.writeText(textLines.join('\n'));
-    setCopiedSuccess(true);
-    setTimeout(() => setCopiedSuccess(false), 2000);
-  };
-
-  // Clear buffer
-  const handleClearBuffer = () => {
-    setStreamHistory([]);
-  };
-
-  // Stats
-  const criticalCount = streamHistory.filter((e) => e.severity === 'critical').length;
-  const warningCount = streamHistory.filter((e) => e.severity === 'warning').length;
-  const nominalCount = streamHistory.filter((e) => e.severity === 'nominal').length;
-
-  // Percentage typed of current event
-  const typingProgress = fullTextToType.length > 0 ? (displayedText.length / fullTextToType.length) * 100 : 0;
-
-  return (
-    <aside
-      aria-label="Active Threat Console"
-      className={`border-t bg-slate-950/95 backdrop-blur-md transition-all duration-300 z-20 ${
-        hasAlertFlash
-          ? 'border-rose-500 shadow-[0_0_25px_rgba(244,63,94,0.35)]'
-          : 'border-slate-800 shadow-xl'
-      } ${className}`}
-    >
-      {/* ==================================================================== */}
-      {/* Console Header Bar                                                   */}
-      {/* ==================================================================== */}
-      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900/60">
-        {/* Left: Identity, Stream Status Beacon & Buffer Counts */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              {isStreaming ? (
-                <>
-                  <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      hasAlertFlash ? 'bg-rose-400' : 'bg-emerald-400'
-                    }`}
-                  />
-                  <span
-                    className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                      hasAlertFlash ? 'bg-rose-500' : 'bg-emerald-500'
-                    }`}
-                  />
-                </>
-              ) : (
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-              )}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="text-xs font-bold tracking-wider font-mono text-white">
-                ACTIVE THREAT CONSOLE
-              </span>
-              <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
-                [v4.2 TAIL]
-              </span>
-            </div>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-slate-800 text-[11px] font-mono text-slate-400">
-            <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                isStreaming
-                  ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-amber-950/80 text-amber-400 border border-amber-500/30'
-              }`}
-            >
-              {isStreaming ? 'STREAMING' : 'PAUSED'}
-            </span>
-            <span className="text-slate-400">|</span>
-            <span className="text-slate-400">Buf:</span>
-            <span className="text-cyan-400 font-semibold">{streamHistory.length}</span>
-            <span className="text-slate-400 hidden md:inline">
-              (
-              <span className="text-rose-400 font-semibold">{criticalCount} Crit</span> ·{' '}
-              <span className="text-amber-400 font-semibold">{warningCount} Warn</span> ·{' '}
-              <span className="text-emerald-400">{nominalCount} Nom</span>)
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Controls (Play/Pause, Speed, Simulate Threat, Sound, Expand/Collapse) */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Simulate Inbound Incident Button */}
-          <button
-            type="button"
-            onClick={handleInjectThreat}
-            title="Inject simulated high-severity critical attack into stream"
-            className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/80 border border-rose-500/40 hover:border-rose-400 rounded transition-colors shadow-sm cursor-pointer"
-          >
-            <Flame className="w-3 h-3 text-rose-400 animate-pulse" />
-            <span className="hidden sm:inline">Inject Threat</span>
-            <span className="sm:hidden">Threat</span>
-          </button>
-
-          {/* Pause / Play Stream */}
-          <button
-            type="button"
-            onClick={() => setIsStreaming(!isStreaming)}
-            title={isStreaming ? 'Pause incoming telemetry stream' : 'Resume live stream'}
-            className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded transition-colors cursor-pointer"
-          >
-            {isStreaming ? (
-              <>
-                <Pause className="w-3 h-3 text-amber-400" />
-                <span className="hidden md:inline">Pause</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3 h-3 text-emerald-400" />
-                <span className="hidden md:inline">Resume</span>
-              </>
-            )}
-          </button>
-
-          {/* Speed Selector */}
-          <div className="hidden sm:flex items-center bg-slate-800/90 rounded border border-slate-700/60 p-0.5 text-[10px] font-mono">
-            {(['normal', 'fast', 'turbo'] as const).map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => setTypingSpeed(spd)}
-                title={`Typewriter speed: ${spd}`}
-                className={`px-1.5 py-0.5 rounded capitalize transition-colors ${
-                  typingSpeed === spd
-                    ? 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {spd === 'normal' ? '1x' : spd === 'fast' ? '2x' : '⚡'}
-              </button>
-            ))}
-          </div>
-
-          {/* Sound Synthesizer Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              setSoundEnabled(!soundEnabled);
-              if (!soundEnabled) playAudioFeedback(false);
-            }}
-            title={soundEnabled ? 'Mute terminal audio' : 'Enable terminal audio feedback'}
-            className={`p-1.5 rounded transition-colors cursor-pointer ${
-              soundEnabled
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-            }`}
-          >
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-          </button>
-
-          {/* Copy Logs */}
-          <button
-            type="button"
-            onClick={handleCopyLogs}
-            title="Copy terminal stream logs to clipboard"
-            className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition-colors cursor-pointer"
-          >
-            {copiedSuccess ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          {/* Clear Buffer */}
-          <button
-            type="button"
-            onClick={handleClearBuffer}
-            title="Clear event buffer"
-            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors cursor-pointer hidden md:block"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Collapse / Expand Toggle */}
-          <button
-            type="button"
-            onClick={() => setIsCollapsed(!isCollapsed)}
-            title={isCollapsed ? 'Expand Active Threat Console' : 'Collapse to compact ticker'}
-            className="flex items-center gap-1 p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors cursor-pointer"
-          >
-            {isCollapsed ? <ChevronUp className="w-4 h-4 text-cyan-400" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-        </div>
-      </div>
-
-      {/* ==================================================================== */}
-      {/* Live Typewriter Streaming Marquee Line                                */}
-      {/* ==================================================================== */}
-      <div className="px-4 py-3 bg-slate-950 font-mono text-xs border-b border-slate-900 relative">
-        <div className="flex items-start gap-2.5">
-          <div className="shrink-0 flex items-center gap-1 text-[11px] font-semibold text-slate-500 select-none pt-0.5">
-            <span className="text-cyan-400">aegis@threat-bus</span>
-            <span>$</span>
-          </div>
-
-          <div className="flex-1 min-w-0 leading-relaxed break-all sm:break-normal">
-            {/* Structured tokens display for the actively typing line */}
-            <span className="text-slate-400">[{currentEvent.timestamp}] </span>
-            <span
-              className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-bold mr-1.5 ${
-                currentEvent.severity === 'critical'
-                  ? 'bg-rose-950 text-rose-300 border border-rose-500/50'
-                  : currentEvent.severity === 'warning'
-                  ? 'bg-amber-950 text-amber-300 border border-amber-500/50'
-                  : 'bg-emerald-950 text-emerald-300 border border-emerald-500/50'
-              }`}
-            >
-              {currentEvent.severity.toUpperCase()}
-            </span>
-            <span className="text-cyan-300 font-semibold">[{currentEvent.source}]</span>{' '}
-            <span className="text-slate-400">→</span>{' '}
-            <span className="text-slate-200 font-medium">{currentEvent.target}</span>{' '}
-            {currentEvent.mitreRef && (
-              <span className="text-amber-300 font-medium">[{currentEvent.mitreRef}] </span>
-            )}
-            <span className="text-slate-300">:: </span>
-            <span
-              className={
-                currentEvent.severity === 'critical'
-                  ? 'text-rose-200 font-medium'
-                  : currentEvent.severity === 'warning'
-                  ? 'text-amber-200'
-                  : 'text-slate-300'
-              }
-            >
-              {/* If displayed text contains summary portion, render it; else type out */}
-              {displayedText.length > 0 ? displayedText : 'Connecting telemetry pipe...'}
-            </span>
-            {/* Blinking Block Cursor */}
-            <span
-              className={`inline-block w-2 h-3.5 ml-1 align-middle ${
-                currentEvent.severity === 'critical'
-                  ? 'bg-rose-400'
-                  : currentEvent.severity === 'warning'
-                  ? 'bg-amber-400'
-                  : 'bg-cyan-400'
-              } ${isTyping ? 'animate-pulse' : 'opacity-70'}`}
-            />
-          </div>
-        </div>
-
-        {/* Typing progress bar */}
-        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900">
-          <div
-            className={`h-full transition-all duration-75 ${
-              currentEvent.severity === 'critical'
-                ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.8)]'
-                : currentEvent.severity === 'warning'
-                ? 'bg-amber-500'
-                : 'bg-cyan-500 shadow-[0_0_8px_rgba(6,182,212,0.8)]'
-            }`}
-            style={{ width: `${typingProgress}%` }}
-          />
-        </div>
-      </div>
-
-      {/* ==================================================================== */}
-      {/* Expanded Terminal Stream Buffer View                                 */}
-      {/* ==================================================================== */}
-      {!isCollapsed && (
-        <div className="bg-slate-950">
-          {/* Subheader Filter Bar for Terminal Log Buffer */}
-          <div className="px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-900 bg-slate-900/40 text-[11px] font-mono">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">Filter Severity:</span>
-              <div className="flex items-center gap-1">
-                {(['all', 'critical', 'warning'] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setStreamFilter(lvl)}
-                    className={`px-2 py-0.5 rounded capitalize transition-colors ${
-                      streamFilter === lvl
-                        ? 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-                    }`}
-                  >
-                    {lvl === 'all' ? 'All Events' : lvl === 'critical' ? 'Critical Only' : 'Warning+'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Search in console buffer */}
-              <div className="relative">
-                <Search className="w-3 h-3 text-slate-500 absolute left-2 top-1.5" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Filter stream logs..."
-                  className="pl-6 pr-2 py-0.5 bg-slate-900 border border-slate-800 rounded text-[11px] text-white placeholder-slate-500 focus:outline-hidden focus:border-cyan-500 w-36 sm:w-48"
-                />
-              </div>
-
-              {/* Auto Scroll Checkbox */}
-              <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={autoScroll}
-                  onChange={(e) => setAutoScroll(e.target.checked)}
-                  className="rounded bg-slate-900 border-slate-800 text-cyan-500 focus:ring-0 w-3 h-3 cursor-pointer"
-                />
-                <span className="text-[10px]">Stick to Bottom</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Terminal History Scroll Box */}
-          <div className="max-h-48 overflow-y-auto p-3 font-mono text-[11px] space-y-1.5 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-slate-950">
-            {filteredHistory.length === 0 ? (
-              <div className="py-6 text-center text-slate-400 italic">
-                No events in buffer match filter criteria. Incoming stream will populate below.
-              </div>
-            ) : (
-              filteredHistory.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => onInspectEvent?.(item)}
-                  className={`p-1.5 rounded transition-colors cursor-pointer group flex flex-col sm:flex-row sm:items-center justify-between gap-1 border ${
-                    item.severity === 'critical'
-                      ? 'bg-rose-950/20 hover:bg-rose-950/40 border-rose-900/40 text-rose-200'
-                      : item.severity === 'warning'
-                      ? 'bg-amber-950/20 hover:bg-amber-950/40 border-amber-900/40 text-amber-200'
-                      : 'bg-slate-900/40 hover:bg-slate-900/80 border-slate-800/60 text-slate-300'
-                  }`}
-                >
-                  <div className="flex items-start sm:items-center gap-2 min-w-0">
-                    <span className="text-slate-400 shrink-0 font-medium">{item.timestamp}</span>
-
-                    <span
-                      className={`px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 ${
-                        item.severity === 'critical'
-                          ? 'bg-rose-950 text-rose-400 border border-rose-500/40'
-                          : item.severity === 'warning'
-                          ? 'bg-amber-950 text-amber-400 border border-amber-500/40'
-                          : 'bg-emerald-950 text-emerald-400 border border-emerald-500/40'
-                      }`}
-                    >
-                      {item.severity.toUpperCase()}
-                    </span>
-
-                    <span className="text-cyan-400 font-semibold shrink-0">[{item.source}]</span>
-
-                    <span className="text-slate-400 truncate">
-                      <span className="text-slate-200 font-medium">{item.target}</span>: {item.summary}
-                    </span>
-
-                    {item.mitreRef && (
-                      <span className="text-amber-400 shrink-0 text-[10px] font-medium hidden md:inline">
-                        [{item.mitreRef}]
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 sm:self-center text-[10px] text-slate-400">
-                    {item.rawPayload && (
-                      <span className="truncate max-w-44 text-slate-400 hidden lg:inline font-mono">
-                        {item.rawPayload}
-                      </span>
-                    )}
-                    <span className="text-cyan-400 group-hover:underline flex items-center gap-0.5">
-                      <span>Inspect</span>
-                      <ChevronRight className="w-3 h-3" />
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-            <div ref={terminalBottomRef} />
-          </div>
-        </div>
-      )}
-    </aside>
-  );
-}
-
-// ============================================================================
-// Main Application Component
-// ============================================================================
-
-export default function App() {
-  // Navigation State
+function AegisDashboardContent() {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'telemetry' | 'sbom' | 'detection' | 'newsletter'
+    'overview' | 'telemetry' | 'sbom' | 'quantum' | 'detection' | 'newsletter'
   >('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [timeRange, setTimeRange] = useState<'1h' | '24h' | '7d'>('24h');
@@ -1130,78 +286,104 @@ export default function App() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // 7-Day Alert Trend State for Telemetry Tab (Recharts)
+  // Toast notification (replaces window.alert)
+  const [toastNotice, setToastNotice] = useState<{
+    type: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+
+  const showToast = useCallback((message: string, type: 'success' | 'info' | 'error' = 'info') => {
+    setToastNotice({ message, type });
+    setTimeout(() => {
+      setToastNotice((prev) => (prev?.message === message ? null : prev));
+    }, 5500);
+  }, []);
+
+  // Live Backend State
+  const [overview, setOverview] = useState<OverviewMetricsResponse | null>(null);
+  const [fimResult, setFimResult] = useState<FimCheckResult | null>(null);
+  const [bifrostStatus, setBifrostStatus] = useState<BifrostAntiTamperStatus | null>(null);
+  const [cryptoAudit, setCryptoAudit] = useState<CryptoSelfAuditResult | null>(null);
+  const [isVerifyingFim, setIsVerifyingFim] = useState(false);
+  const [isBifrostBusy, setIsBifrostBusy] = useState(false);
+  const [isAuditingCrypto, setIsAuditingCrypto] = useState(false);
+
+  // SBOM Advisory Correlation State
+  const [selectedSBOMAdvisoryFilter, setSelectedSBOMAdvisoryFilter] = useState<string | null>(null);
+
+  // Selected Event AI Triage State
+  const [eventAiTriage, setEventAiTriage] = useState<AiForensicAnalysis | null>(null);
+  const [isTriagingEvent, setIsTriagingEvent] = useState(false);
+  const [eventTriageError, setEventTriageError] = useState<string | null>(null);
+
+  // Live Telemetry Events from Server
+  const [events, setEvents] = useState<TelemetryEvent[]>([]);
+
+  // 7-Day Alert Trend State (updates live when server emits critical/warning alerts)
   const [trendView, setTrendView] = useState<'critical' | 'comparison' | 'all'>('comparison');
   const [alertTrendData, setAlertTrendData] = useState<AlertTrendPoint[]>([
     {
-      day: 'Sep 18',
-      fullDate: '2026-09-18',
+      day: 'Day -6',
+      fullDate: 'Baseline T-6',
       criticalAlerts: 4,
       warnings: 12,
       mitigated: 4,
       scansBlocked: 110,
       peakVector: 'API Fuzzing Probe',
-      notes: 'Automated honeypot drop on port 22222',
     },
     {
-      day: 'Sep 19',
-      fullDate: '2026-09-19',
+      day: 'Day -5',
+      fullDate: 'Baseline T-5',
       criticalAlerts: 7,
       warnings: 16,
       mitigated: 7,
       scansBlocked: 142,
       peakVector: 'SSH Dictionary Spray',
-      notes: 'Rate-limiting triggered on gateway',
     },
     {
-      day: 'Sep 20',
-      fullDate: '2026-09-20',
+      day: 'Day -4',
+      fullDate: 'Baseline T-4',
       criticalAlerts: 2,
       warnings: 9,
       mitigated: 2,
       scansBlocked: 89,
-      peakVector: 'Certificate Expiry Warning',
-      notes: 'Low noise window, routine orbital ping',
+      peakVector: 'Certificate Expiry Check',
     },
     {
-      day: 'Sep 21',
-      fullDate: '2026-09-21',
+      day: 'Day -3',
+      fullDate: 'Baseline T-3',
       criticalAlerts: 11,
       warnings: 24,
       mitigated: 10,
       scansBlocked: 235,
       peakVector: 'Kerberoasting & RF Micro-Jitter',
-      notes: 'Active Directory TGS RC4 request storm + SDR phase cancellation',
     },
     {
-      day: 'Sep 22',
-      fullDate: '2026-09-22',
+      day: 'Day -2',
+      fullDate: 'Baseline T-2',
       criticalAlerts: 5,
       warnings: 15,
       mitigated: 5,
       scansBlocked: 120,
       peakVector: 'TLS Downgrade Negotiation',
-      notes: 'Microservice forced to ML-KEM baseline',
     },
     {
-      day: 'Sep 23',
-      fullDate: '2026-09-23',
+      day: 'Day -1',
+      fullDate: 'Baseline T-1',
       criticalAlerts: 8,
       warnings: 19,
       mitigated: 8,
       scansBlocked: 184,
       peakVector: 'TR-069 ACS Abuse Probe',
-      notes: 'VSAT modem interface access blocked',
     },
     {
-      day: 'Sep 24',
-      fullDate: '2026-09-24 (Today)',
-      criticalAlerts: 3,
-      warnings: 8,
-      mitigated: 3,
-      scansBlocked: 96,
-      peakVector: 'Active Directory TGS RC4 (EVT-8937)',
-      notes: 'Quarantined & under Blue Team verification',
+      day: 'Live',
+      fullDate: `${new Date().toISOString().slice(0, 10)} (Active Session)`,
+      criticalAlerts: 0,
+      warnings: 0,
+      mitigated: 0,
+      scansBlocked: 0,
+      peakVector: 'Real-Time Server WAF & Telemetry',
     },
   ]);
 
@@ -1210,117 +392,62 @@ export default function App() {
   const [pdfSuccessMessage, setPdfSuccessMessage] = useState<string | null>(null);
   const [showPdfPreviewModal, setShowPdfPreviewModal] = useState(false);
 
-  // Mock Telemetry Data
-  const [events, setEvents] = useState<TelemetryEvent[]>([
-    {
-      id: 'EVT-8941',
-      timestamp: '13:48:21',
-      source: 'AEGIS_FIM_CORE',
-      category: 'Integrity',
-      severity: 'nominal',
-      summary: 'Verified cryptographic hashes on 38 mission-critical configs',
-      target: '/etc/satcom/modem_gateway.conf',
-      details: 'Automated SHA-256 integrity baseline match. Zero unauthorized drift detected across protected root partition.',
-    },
-    {
-      id: 'EVT-8940',
-      timestamp: '13:45:09',
-      source: 'VSAT_RF_MONITOR',
-      category: 'Network',
-      severity: 'warning',
-      summary: 'Carrier signal SNR dropped by 1.8 dB on secondary Ku-band transponder',
-      target: 'Transponder 4B (Downlink 11.74 GHz)',
-      details: 'Minor atmospheric attenuation or orbital drift. Micro-Doppler signature remained within baseline nominal tolerances.',
-    },
-    {
-      id: 'EVT-8939',
-      timestamp: '13:42:33',
-      source: 'HONEYPOT_SENTRY',
-      category: 'Access',
-      severity: 'nominal',
-      summary: 'Probing connection dropped and logged on isolated trap port 22222',
-      target: '198.51.100.84 -> Port 22222',
-      details: 'Adversary scanner received synthetic banner. Immediate rate-limiting and temporary IP quarantine rule enacted.',
-    },
-    {
-      id: 'EVT-8938',
-      timestamp: '13:30:14',
-      source: 'CRYPTO_AUDIT_DAEMON',
-      category: 'Cryptography',
-      severity: 'warning',
-      summary: 'Internal microservice negotiated TLS 1.2 with legacy RSA-2048 key exchange',
-      target: 'auth-service.internal:8443',
-      details: 'Identified non-PQC cipher suite (TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384). Flagged for mandatory migration to ML-KEM/Kyber-768 hybrid.',
-      mitreRef: 'M1041 (Encrypt Sensitive Information)',
-    },
-    {
-      id: 'EVT-8937',
-      timestamp: '13:12:05',
-      source: 'SIEM_CORRELATOR',
-      category: 'Access',
-      severity: 'critical',
-      summary: 'High-frequency Kerberos TGS request with RC4-HMAC ticket encryption',
-      target: 'Active Directory Domain Controller (Event ID 4769)',
-      details: 'Potential credential audit probe / Kerberoasting reconnaissance. User account: svc_satcom_telemetry. SIEM rule triggered threshold alert.',
-      mitreRef: 'T1558.003 (Steal or Forge Kerberos Tickets)',
-    },
-  ]);
+  const fetchBackendState = useCallback(async () => {
+    try {
+      const [overviewRes, eventsRes] = await Promise.all([
+        fetch('/api/metrics/overview'),
+        fetch('/api/telemetry/events'),
+      ]);
 
-  // Crypto SBOM Inventory
-  const cryptoInventory: CryptoSBOMItem[] = [
-    {
-      id: 'CSB-01',
-      component: 'OpenSSL Crypto Core',
-      version: '3.2.1-pqc-preview',
-      primitive: 'ML-KEM-768 (Kyber)',
-      algorithmClass: 'Post-Quantum (NIST FIPS 203/204)',
-      riskLevel: 'Compliant',
-      timelineTarget: 'NIST 2026 Target Met',
-      recommendedAction: 'Maintain current post-quantum key encapsulation baseline.',
-    },
-    {
-      id: 'CSB-02',
-      component: 'VSAT Firmware Boot Signer',
-      version: '2.14.0',
-      primitive: 'RSA-2048 / SHA-256',
-      algorithmClass: 'Legacy Classical',
-      riskLevel: 'Critical',
-      timelineTarget: 'Deprecate by Q4 2026',
-      recommendedAction: 'Transition root-of-trust firmware signature to ML-DSA-65 (Dilithium) or stateful hash-based LMS.',
-    },
-    {
-      id: 'CSB-03',
-      component: 'Payload Storage Engine',
-      version: '1.8.4',
-      primitive: 'AES-256-GCM',
-      algorithmClass: 'Symmetric Standard',
-      riskLevel: 'Compliant',
-      timelineTarget: 'Safe through 2035+',
-      recommendedAction: '256-bit symmetric strength provides adequate quantum margin against Grover search.',
-    },
-    {
-      id: 'CSB-04',
-      component: 'Inter-Satellite Tunnel Gateway',
-      version: '4.1.0',
-      primitive: 'X25519 + Kyber-768 Hybrid',
-      algorithmClass: 'Hybrid KEM',
-      riskLevel: 'Compliant',
-      timelineTarget: 'NIST Standardized',
-      recommendedAction: 'Combines classical elliptic curve security with post-quantum lattice resilience.',
-    },
-    {
-      id: 'CSB-05',
-      component: 'Internal API Gateway Auth',
-      version: '0.9.8 (Legacy)',
-      primitive: 'ECDSA P-256',
-      algorithmClass: 'Legacy Classical',
-      riskLevel: 'Critical',
-      timelineTarget: 'Phase-out Mandatory',
-      recommendedAction: 'Vulnerable to polynomial-time Shor factorization on FTQC hardware. Upgrade to Falcon-512 or ML-DSA.',
-    },
-  ];
+      if (overviewRes.ok) {
+        const ov = (await overviewRes.json()) as OverviewMetricsResponse;
+        setOverview(ov);
+        setFimResult(ov.fim);
+        setBifrostStatus(ov.bifrost ?? null);
+        setCryptoAudit(ov.cryptoAudit);
+        setAlertTrendData((prev) =>
+          prev.map((pt, idx) =>
+            idx === prev.length - 1
+              ? {
+                  ...pt,
+                  scansBlocked: ov.securityCounters.blockedRequests,
+                }
+              : pt
+          )
+        );
+      }
 
-  // Defensive Detection Blueprints (MITRE ATT&CK / Sigma)
+      if (eventsRes.ok) {
+        const evData = (await eventsRes.json()) as { events: TelemetryEvent[] };
+        if (Array.isArray(evData.events)) {
+          setEvents(evData.events);
+          const critCount = evData.events.filter((e) => e.severity === 'critical').length;
+          const warnCount = evData.events.filter((e) => e.severity === 'warning').length;
+          setAlertTrendData((prev) =>
+            prev.map((pt, idx) =>
+              idx === prev.length - 1
+                ? {
+                    ...pt,
+                    criticalAlerts: critCount,
+                    warnings: warnCount,
+                    mitigated: critCount,
+                  }
+                : pt
+            )
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('Unable to sync backend metrics:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBackendState();
+  }, [fetchBackendState]);
+
+  const cryptoInventory = overview?.sbomInventory ?? DEFAULT_CRYPTO_INVENTORY;
+
   const detectionRules: DetectionRule[] = [
     {
       id: 'RULE-T1055',
@@ -1330,7 +457,8 @@ export default function App() {
       targetLog: 'Sysmon Event ID 8 & Event ID 10',
       eventIds: ['Sysmon 8', 'Sysmon 10', 'Sysmon 7'],
       severity: 'Critical',
-      logicSummary: 'Detects unexpected VirtualAllocEx or WriteProcessMemory calls originating from unverified parent executables targeting critical system runtimes.',
+      logicSummary:
+        'Detects unexpected VirtualAllocEx or WriteProcessMemory calls originating from unverified parent executables targeting critical system runtimes.',
       sigmaSnippet: `title: Suspicious Remote Process Thread Creation\nlogsource:\n  product: windows\n  service: sysmon\ndetection:\n  selection:\n    EventID: 8\n    TargetImage|endswith:\n      - '\\lsass.exe'\n      - '\\explorer.exe'\n    StartFunction: 'LoadLibraryA'\n  condition: selection`,
     },
     {
@@ -1341,7 +469,8 @@ export default function App() {
       targetLog: 'Windows Security Event ID 4769',
       eventIds: ['Security 4769'],
       severity: 'High',
-      logicSummary: 'Detects requested Ticket Encryption Type 0x17 (RC4-HMAC) for service principals. Modern active directory environments should enforce AES-128 (0x12) or AES-256 (0x13).',
+      logicSummary:
+        'Detects requested Ticket Encryption Type 0x17 (RC4-HMAC) for service principals. Modern environments enforce AES-128 (0x12) or AES-256 (0x13).',
       sigmaSnippet: `title: Kerberos RC4 Ticket Request Detection\nlogsource:\n  product: windows\n  service: security\ndetection:\n  selection:\n    EventID: 4769\n    TicketEncryptionType: '0x17'\n    ServiceName|contains: '$'\n  condition: selection`,
     },
     {
@@ -1352,536 +481,442 @@ export default function App() {
       targetLog: 'System Event ID 7036 & PowerShell 4104',
       eventIds: ['System 7036', 'PowerShell 4104'],
       severity: 'Critical',
-      logicSummary: 'Alerts when endpoint protection service status changes to STOPPED without standard change-management ticket authorization tags.',
+      logicSummary:
+        'Alerts when endpoint protection service status changes to STOPPED without change-management authorization.',
       sigmaSnippet: `title: Security Service Termination Attempt\nlogsource:\n  product: windows\n  service: system\ndetection:\n  selection:\n    EventID: 7036\n    ServiceName|contains:\n      - 'WinDefend'\n      - 'Sentinel'\n      - 'CrowdStrike'\n  condition: selection`,
     },
   ];
 
-  // Newsletter & Research Findings Content
   const newsletterDraft = {
-    title: 'Cybersecurity Lab Findings & Research Bulletin (Q3/Q4 Edition)',
+    title: 'Cybersecurity Lab Findings & Research Bulletin',
     author: 'Defensive Security & Quantum Systems Research Lab',
-    date: 'Published September 2026',
+    date: 'Q4 Operational Release',
     sections: [
       {
         heading: '1. Executive Abstract: The Dual-Track Post-Quantum Transition',
-        body: 'As the NIST Post-Quantum Cryptography standards (FIPS 203 ML-KEM, FIPS 204 ML-DSA, and FIPS 205 SLH-DSA) enter full operational enforcement, our lab analyzed 120 satellite communication endpoints and enterprise service meshes. While 78% of edge gateways have deployed hybrid key encapsulation mechanisms, legacy embedded systems still exhibit persistent reliance on RSA-2048 and static ECDSA certificates.',
+        body: 'As NIST Post-Quantum Cryptography standards (FIPS 203 ML-KEM, FIPS 204 ML-DSA, and FIPS 205 SLH-DSA) enter operational enforcement, telemetry systems must continuously verify hybrid key encapsulation while phasing out legacy RSA-2048 and ECDSA P-256 keys vulnerable to Harvest-Now-Decrypt-Later collection.',
       },
       {
-        heading: '2. Telemetry Architecture for EDR Evasion & Injection Detection',
-        body: 'Modern advanced persistent threats increasingly leverage unbacked memory execution, synthetic direct syscall resolution, and entropy masking. Our telemetry framework demonstrates that relying solely on API user-mode hooks is insufficient. Defensive monitoring must correlate kernel ETW (Event Tracing for Windows) providers with memory page permission transitions (PAGE_EXECUTE_READWRITE) and hardware performance counter anomalies.',
+        heading: '2. Tamper-Evident Telemetry & Stealth Evasion Defense',
+        body: 'Adversaries targeting defense networks attempt log truncation and syscall unhooking. Sealing every telemetry event with a SHA-256 hash chain and server-side HMAC-SHA256 tag guarantees verifiable auditability across endpoint sensors, WAF guards, and File Integrity Monitors.',
       },
       {
-        heading: '3. Hardening Satellite (VSAT) Communication Networks',
-        body: 'Satellite radio links face unique attack surfaces, including physical micro-Doppler spoofing, rogue ground station insertion, and TR-069 management console brute-forcing. Implementing micro-segmentation, dedicated out-of-band management VLANs, and automated file integrity monitoring ensures resilience even under compromised uplink conditions.',
+        heading: '3. Hardening Satellite (VSAT) & Edge Cryptographic Links',
+        body: 'Satellite radio links face unique attack surfaces, including micro-Doppler spoofing and legacy firmware boot signing. Enforcing ML-DSA-65 firmware attestation, automated SHA-256 file integrity checks, and continuous CVE grounding protects mission uplinks.',
       },
     ],
   };
 
-  // Filtered Events
   const filteredEvents = useMemo(() => {
     return events.filter((evt) => {
+      const q = searchQuery.toLowerCase();
       const matchesSearch =
-        evt.summary.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        evt.source.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        evt.target.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesSeverity =
-        severityFilter === 'all' || evt.severity === severityFilter;
+        evt.summary.toLowerCase().includes(q) ||
+        evt.source.toLowerCase().includes(q) ||
+        evt.target.toLowerCase().includes(q) ||
+        evt.id.toLowerCase().includes(q);
+      const matchesSeverity = severityFilter === 'all' || evt.severity === severityFilter;
       return matchesSearch && matchesSeverity;
     });
   }, [events, searchQuery, severityFilter]);
 
-  // Handlers
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setIsRefreshing(true);
-    setTimeout(() => {
-      const simulatedProbe: TelemetryEvent = {
-        id: `EVT-${Math.floor(8942 + Math.random() * 50)}`,
-        timestamp: new Date().toLocaleTimeString('en-GB'),
-        source: 'SDR_PHASE_MONITOR',
-        category: 'Network',
-        severity: 'nominal',
-        summary: 'Routine transponder beam calibration verified zero phase anomaly',
-        target: 'Orbital Transponder Feed #1',
-        details: 'Automated spectrum analysis confirmed 0.014 rad baseline deviation, well within nominal envelope.',
-      };
-      setEvents((prev) => [simulatedProbe, ...prev.slice(0, 7)]);
-      setIsRefreshing(false);
-    }, 600);
+    await fetchBackendState();
+    setIsRefreshing(false);
+    showToast('Synchronized live host metrics, FIM baselines, and hash-chained telemetry.', 'success');
   };
 
-  const handleCopy = (text: string, key: string) => {
+  const handleRunFimVerify = async () => {
+    setIsVerifyingFim(true);
+    try {
+      const res = await fetch('/api/fim/verify', { method: 'POST' });
+      if (res.ok) {
+        const data = (await res.json()) as FimCheckResult & { bifrost?: BifrostAntiTamperStatus };
+        setFimResult(data);
+        if (data.bifrost) {
+          setBifrostStatus(data.bifrost);
+        }
+        await fetchBackendState();
+        showToast(
+          `FIM SHA-256 verification ${data.status}: ${data.verifiedCount}/${data.totalFiles} files matched in ${data.durationMs}ms.`,
+          data.driftCount === 0 ? 'success' : 'error'
+        );
+      }
+    } catch {
+      showToast('Failed to run FIM SHA-256 verification.', 'error');
+    } finally {
+      setIsVerifyingFim(false);
+    }
+  };
+
+  const handleRotateBifrost = async () => {
+    setIsBifrostBusy(true);
+    try {
+      const res = await fetch('/api/fim/bifrost/rotate', { method: 'POST' });
+      const data = (await res.json()) as { success?: boolean; bifrost?: BifrostAntiTamperStatus };
+      if (!res.ok || !data.success || !data.bifrost) {
+        throw new Error('Bifrost decoy rotation failed');
+      }
+      setBifrostStatus(data.bifrost);
+      await fetchBackendState();
+      showToast(
+        `Bifrost decoy rotated: ${data.bifrost.fileName} (${data.bifrost.shannonEntropy.toFixed(3)} bits/B).`,
+        'success'
+      );
+    } catch {
+      showToast('Failed to rotate Bifrost high-entropy canary.', 'error');
+    } finally {
+      setIsBifrostBusy(false);
+    }
+  };
+
+  const handleTriggerBifrostTamperTest = async () => {
+    setIsBifrostBusy(true);
+    try {
+      const res = await fetch('/api/fim/bifrost/tamper-test', { method: 'POST' });
+      const data = (await res.json()) as {
+        success?: boolean;
+        tamperDetected?: boolean;
+        bifrost?: BifrostAntiTamperStatus;
+      };
+      if (!res.ok || !data.success || !data.bifrost) {
+        throw new Error('Bifrost tamper test failed');
+      }
+      setBifrostStatus(data.bifrost);
+      await fetchBackendState();
+      showToast(
+        data.tamperDetected
+          ? `Non-system modification caught & self-healed in ${data.bifrost.healLatencyMs}ms.`
+          : 'Bifrost canary check completed.',
+        data.tamperDetected ? 'error' : 'success'
+      );
+    } catch {
+      showToast('Failed to execute Bifrost anti-tamper simulation.', 'error');
+    } finally {
+      setIsBifrostBusy(false);
+    }
+  };
+
+  const handleRunCryptoAudit = async () => {
+    setIsAuditingCrypto(true);
+    try {
+      const res = await fetch('/api/crypto/audit', { method: 'POST' });
+      if (res.ok) {
+        const data = (await res.json()) as CryptoSelfAuditResult;
+        setCryptoAudit(data);
+        await fetchBackendState();
+        showToast(
+          `Runtime crypto self-test passed in ${data.durationMs}ms (OpenSSL ${data.opensslVersion}).`,
+          'success'
+        );
+      }
+    } catch {
+      showToast('Failed to execute runtime crypto self-test.', 'error');
+    } finally {
+      setIsAuditingCrypto(false);
+    }
+  };
+
+  const handleCopy = (text: string, key: string, label?: string) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
+    if (label) showToast(label, 'success');
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
   const handleExportJson = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(
-      JSON.stringify(
-        {
-          timestamp: new Date().toISOString(),
-          status: 'Nominal',
-          pqcReadinessScore: 94.2,
-          telemetryEvents: events,
-          cryptographicInventory: cryptoInventory,
-        },
-        null,
-        2
-      )
-    );
+    const payload = {
+      timestamp: new Date().toISOString(),
+      status: overview?.fim.status === 'VERIFIED' ? 'Nominal' : 'Degraded',
+      pqcReadinessScore: overview?.cryptoAudit.pqcReadinessScore ?? 60,
+      hostMetrics: overview?.host ?? null,
+      fimVerification: fimResult,
+      cryptoSelfAudit: cryptoAudit,
+      telemetryChain: overview?.telemetryChain ?? null,
+      telemetryEvents: events,
+      cryptographicInventory: cryptoInventory,
+    };
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(payload, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
     downloadAnchor.setAttribute('download', `aegis-security-audit-${Date.now()}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    showToast('Exported signed telemetry & SBOM audit JSON.', 'success');
   };
 
-  // Simulate Inbound Alert to demonstrate real-time Recharts and table interactivity
-  const handleSimulateCriticalProbe = () => {
-    const probeId = `EVT-${Math.floor(8950 + Math.random() * 100)}`;
-    const newEvent: TelemetryEvent = {
-      id: probeId,
-      timestamp: new Date().toLocaleTimeString('en-GB'),
-      source: 'HONEYPOT_SENTRY',
-      category: 'Access',
-      severity: 'critical',
-      summary: 'Simulated Inbound High-Entropy Payload Probe Intercepted',
-      target: '198.51.100.99 -> Trap Port 22222',
-      details: 'Automated defense engine triggered immediate IP isolation and unhooking protection. Verified zero memory exposure.',
-      mitreRef: 'T1055 (Process Injection)',
-    };
-
-    setEvents((prev) => [newEvent, ...prev]);
-
-    // Increment today's count in the 7-day trend data
-    setAlertTrendData((prev) =>
-      prev.map((pt, idx) =>
-        idx === prev.length - 1
-          ? {
-              ...pt,
-              criticalAlerts: pt.criticalAlerts + 1,
-              mitigated: pt.mitigated + 1,
-              scansBlocked: pt.scansBlocked + 14,
-              notes: 'Simulated probe automatically isolated & quarantined',
-            }
-          : pt
-      )
-    );
+  const handleTriggerDrillFromTelemetryTab = async () => {
+    try {
+      const res = await fetch('/api/telemetry/drill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ drillType: 'kerberos-rc4' }),
+      });
+      if (res.ok) {
+        await fetchBackendState();
+        showToast('Dispatched defensive Kerberos RC4 drill into live hash-chained stream.', 'info');
+      }
+    } catch {
+      showToast('Unable to dispatch defensive drill.', 'error');
+    }
   };
 
-  // PDF Report Generation for Executive Overview
-  const handleDownloadExecutivePdf = () => {
+  const handleAnalyzeSelectedEvent = async (evt: TelemetryEvent) => {
+    setIsTriagingEvent(true);
+    setEventTriageError(null);
+    setEventAiTriage(null);
+    try {
+      const res = await fetch('/api/ai/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subjectType: 'telemetry-event',
+          title: evt.summary,
+          source: evt.source,
+          target: evt.target,
+          details: `${evt.details}${evt.mitreRef ? ` MITRE: ${evt.mitreRef}` : ''}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `AI triage error (HTTP ${res.status})`);
+      }
+      setEventAiTriage(data.analysis as AiForensicAnalysis);
+    } catch (err: unknown) {
+      setEventTriageError(err instanceof Error ? err.message : 'AI forensic triage failed.');
+    } finally {
+      setIsTriagingEvent(false);
+    }
+  };
+
+  const handleDownloadExecutivePdf = async () => {
     setIsGeneratingPdf(true);
-    setTimeout(() => {
-      try {
-        const doc = new jsPDF({
-          orientation: 'portrait',
-          unit: 'mm',
-          format: 'a4',
-        });
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const now = new Date();
 
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const pageHeight = doc.internal.pageSize.getHeight();
-        const now = new Date();
+      const pqcScore = overview?.cryptoAudit.pqcReadinessScore ?? 60.0;
+      const fimPct = fimResult && fimResult.totalFiles > 0
+        ? ((fimResult.verifiedCount / fimResult.totalFiles) * 100).toFixed(1)
+        : '100.0';
+      const blockedCount = overview?.securityCounters.blockedRequests ?? 0;
+      const criticalCount = events.filter((e) => e.severity === 'critical').length;
+      const warnCount = events.filter((e) => e.severity === 'warning').length;
 
-        // ---------------- PAGE 1 ----------------
-        // Top Banner
-        doc.setFillColor(15, 23, 42); // #0f172a
-        doc.rect(0, 0, pageWidth, 28, 'F');
+      const reportFingerprintInput = JSON.stringify({
+        generatedAt: now.toISOString(),
+        pqcScore,
+        fimPct,
+        blockedCount,
+        chainHead: overview?.telemetryChain.chainHeadHash || 'GENESIS',
+        eventCount: events.length,
+      });
+      const sha256Seal = await computeSha256Hex(reportFingerprintInput);
 
-        // Cyan accent line
-        doc.setFillColor(6, 182, 212); // #06b6d4
-        doc.rect(0, 28, pageWidth, 1.5, 'F');
+      // Page 1 Header
+      doc.setFillColor(15, 23, 42);
+      doc.rect(0, 0, pageWidth, 28, 'F');
+      doc.setFillColor(6, 182, 212);
+      doc.rect(0, 28, pageWidth, 1.5, 'F');
 
-        // Brand & Title
-        doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(16);
-        doc.text('AEGIS SENTINEL', 14, 13);
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.text('AEGIS SENTINEL', 14, 13);
 
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.setTextColor(148, 163, 184);
-        doc.text('EXECUTIVE SECURITY STATUS & FORENSIC AUDIT REPORT', 14, 20);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(148, 163, 184);
+      doc.text('EXECUTIVE SECURITY STATUS & FORENSIC AUDIT REPORT', 14, 20);
 
-        // Header Metadata Right
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(56, 189, 248);
-        doc.text('CLASSIFICATION: DEFENSIVE OPERATIONS // OFFICIAL', pageWidth - 14, 12, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(56, 189, 248);
+      doc.text('DEFENSIVE OPERATIONS // LIVE TELEMETRY', pageWidth - 14, 12, { align: 'right' });
 
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(203, 213, 225);
-        doc.text(`Generated: ${now.toUTCString()}`, pageWidth - 14, 18, { align: 'right' });
-        doc.text('Station: AEGIS-STATION-04 | Node ID: AS-NODE-892', pageWidth - 14, 23, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(203, 213, 225);
+      doc.text(`Generated: ${now.toUTCString()}`, pageWidth - 14, 18, { align: 'right' });
+      doc.text(`Host: ${overview?.host.hostname || 'AEGIS-NODE'} | OpenSSL ${overview?.cryptoAudit.opensslVersion || '3.x'}`, pageWidth - 14, 23, { align: 'right' });
 
-        let y = 36;
+      let y = 36;
 
-        // 1. Executive Posture Box
-        doc.setFillColor(241, 245, 249);
-        doc.setDrawColor(203, 213, 225);
-        doc.roundedRect(14, y, pageWidth - 28, 25, 2, 2, 'FD');
+      // 1. Executive Posture
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(14, y, pageWidth - 28, 25, 2, 2, 'FD');
 
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('1. EXECUTIVE POSTURE ASSESSMENT', 18, y + 6.5);
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('1. EXECUTIVE POSTURE ASSESSMENT', 18, y + 6.5);
 
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(51, 65, 85);
-        const summaryParagraph =
-          'Overall security posture is evaluated as NOMINAL (99.4% operational stability). Zero breaches confirmed. Post-Quantum Cryptographic migration is progressing ahead of schedule (94.2% compliant with NIST FIPS 203/204). Active honeypot traps and self-healing File Integrity Monitors (FIM) have successfully neutralized 1,248 perimeter probes with a sub-second containment SLA (< 0.8s).';
-        const splitSummary = doc.splitTextToSize(summaryParagraph, pageWidth - 36);
-        doc.text(splitSummary, 18, y + 12);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(51, 65, 85);
+      const summaryParagraph = `Live system posture verified at ${now.toISOString()}. File Integrity Monitor (FIM) confirmed ${fimResult?.verifiedCount ?? 0}/${fimResult?.totalFiles ?? 0} SHA-256 baseline matches (${fimPct}%). Post-Quantum SBOM readiness stands at ${pqcScore}% against NIST FIPS 203/204 targets. Tamper-evident telemetry hash chain verified ${overview?.telemetryChain.verifiedCount ?? 0} events.`;
+      const splitSummary = doc.splitTextToSize(summaryParagraph, pageWidth - 36);
+      doc.text(splitSummary, 18, y + 12);
 
-        y += 31;
+      y += 31;
 
-        // 2. Core Metrics Cards
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('2. CORE SECURITY METRICS & HEALTH INDICATORS', 14, y);
+      // 2. Core Metrics
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('2. LIVE SECURITY METRICS & RUNTIME HEALTH', 14, y);
+      y += 4.5;
 
-        y += 4.5;
-        const cardW = (pageWidth - 28 - 9) / 4;
-        const metrics = [
-          { label: 'PQC READINESS', val: '94.2%', sub: 'NIST FIPS 203/204', status: 'Compliant' },
-          { label: 'THREAT INTERCEPTS', val: '1,248', sub: 'Perimeter Blocked', status: '0 Breaches' },
-          { label: 'HOST INTEGRITY', val: '100%', sub: '38 Config Baselines', status: 'Zero Drift' },
-          { label: 'SIEM CORRELATION', val: '3 Alerts', sub: '1 Critical / 2 Warn', status: 'Active Triage' },
-        ];
+      const cardW = (pageWidth - 28 - 9) / 4;
+      const metrics = [
+        { label: 'PQC READINESS', val: `${pqcScore}%`, sub: 'NIST FIPS 203/204', status: pqcScore >= 80 ? 'Compliant' : 'Action Needed' },
+        { label: 'WAF INTERCEPTS', val: String(blockedCount), sub: `${overview?.securityCounters.totalRequestsChecked ?? 0} API Checks`, status: 'Armed' },
+        { label: 'FIM INTEGRITY', val: `${fimPct}%`, sub: `${fimResult?.totalFiles ?? 0} SHA-256 Files`, status: fimResult?.driftCount === 0 ? 'Zero Drift' : 'Drift Alert' },
+        { label: 'LIVE SIGNALS', val: `${criticalCount + warnCount}`, sub: `${criticalCount} Crit / ${warnCount} Warn`, status: 'Monitored' },
+      ];
 
-        metrics.forEach((m, idx) => {
-          const x = 14 + idx * (cardW + 3);
-          doc.setFillColor(248, 250, 252);
-          doc.setDrawColor(226, 232, 240);
-          doc.roundedRect(x, y, cardW, 22, 2, 2, 'FD');
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7);
-          doc.setTextColor(100, 116, 139);
-          doc.text(m.label, x + 3.5, y + 5.5);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(11);
-          doc.setTextColor(15, 23, 42);
-          doc.text(m.val, x + 3.5, y + 12.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.5);
-          doc.setTextColor(100, 116, 139);
-          doc.text(m.sub, x + 3.5, y + 17.5);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(6.5);
-          if (m.status === '0 Breaches' || m.status === 'Compliant' || m.status === 'Zero Drift') {
-            doc.setTextColor(16, 149, 83);
-          } else {
-            doc.setTextColor(217, 119, 6);
-          }
-          doc.text(m.status, x + cardW - 3.5, y + 5.5, { align: 'right' });
-        });
-
-        y += 28;
-
-        // 3. 7-Day Critical Alerts Trend Summary
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('3. 7-DAY CRITICAL ALERT FREQUENCY & MITIGATION TREND', 14, y);
-
-        y += 4.5;
+      metrics.forEach((m, idx) => {
+        const x = 14 + idx * (cardW + 3);
         doc.setFillColor(248, 250, 252);
         doc.setDrawColor(226, 232, 240);
-        doc.roundedRect(14, y, pageWidth - 28, 24, 2, 2, 'FD');
-
-        // Trend Mini Stats Row
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(15, 23, 42);
-        doc.text('7-Day Critical Alerts: 40 Total', 18, y + 6);
-        doc.text('Auto-Mitigation Rate: 97.5% (39 Contained)', 75, y + 6);
-        doc.text('Peak Incident Window: Sep 21 (11 Alerts)', 140, y + 6);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(71, 85, 105);
-        const trendSummaryText =
-          'Daily frequency of high-severity alerts over the past 7 days (Sep 18 - Sep 24): [Sep 18: 4] [Sep 19: 7] [Sep 20: 2] [Sep 21: 11] [Sep 22: 5] [Sep 23: 8] [Sep 24: 3]. All critical spikes were contained by the autonomous FIM vault and software-defined radio phase cancellation with an average containment time of 0.78s.';
-        const splitTrend = doc.splitTextToSize(trendSummaryText, pageWidth - 36);
-        doc.text(splitTrend, 18, y + 12);
-
-        y += 30;
-
-        // 4. Cryptographic Posture Table
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('4. CRYPTOGRAPHIC POSTURE & NIST PQC COMPLIANCE INVENTORY', 14, y);
-
-        y += 4.5;
-        doc.setFillColor(30, 41, 59);
-        doc.rect(14, y, pageWidth - 28, 6, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
-        doc.text('COMPONENT / LAYER', 18, y + 4.2);
-        doc.text('PRIMITIVE IN USE', 65, y + 4.2);
-        doc.text('ALGORITHM CLASS', 105, y + 4.2);
-        doc.text('RISK LEVEL', 145, y + 4.2);
-        doc.text('COMPLIANCE TARGET', pageWidth - 18, y + 4.2, { align: 'right' });
-
-        y += 6;
-
-        cryptoInventory.forEach((item, idx) => {
-          doc.setFillColor(idx % 2 === 0 ? 255 : 248, 250, 252);
-          doc.rect(14, y, pageWidth - 28, 6.8, 'F');
-          doc.setDrawColor(226, 232, 240);
-          doc.line(14, y + 6.8, pageWidth - 14, y + 6.8);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7);
-          doc.setTextColor(30, 41, 59);
-          doc.text(item.component, 18, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(71, 85, 105);
-          doc.text(item.primitive, 65, y + 4.5);
-          doc.text(item.algorithmClass, 105, y + 4.5);
-
-          if (item.riskLevel === 'Compliant') {
-            doc.setTextColor(16, 149, 83);
-          } else if (item.riskLevel === 'Moderate') {
-            doc.setTextColor(217, 119, 6);
-          } else {
-            doc.setTextColor(225, 29, 72);
-          }
-          doc.setFont('helvetica', 'bold');
-          doc.text(item.riskLevel.toUpperCase(), 145, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(100, 116, 139);
-          doc.text(item.timelineTarget, pageWidth - 18, y + 4.5, { align: 'right' });
-
-          y += 6.8;
-        });
-
-        y += 7.5;
-
-        // 5. Satellite RF Layer & Host Self-Healing Boxes
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('5. SATELLITE RF PHYSICAL LAYER & HOST SELF-HEALING AUDIT', 14, y);
-
-        y += 4.5;
-        const colW = (pageWidth - 28 - 6) / 2;
-
-        // Left Box
-        doc.setFillColor(248, 250, 252);
-        doc.setDrawColor(226, 232, 240);
-        doc.roundedRect(14, y, colW, 25, 2, 2, 'FD');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(15, 23, 42);
-        doc.text('SATCOM Physical Layer (Ku/Ka-Band)', 18, y + 5.5);
+        doc.roundedRect(x, y, cardW, 22, 2, 2, 'FD');
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7);
-        doc.setTextColor(71, 85, 105);
-        doc.text('• Micro-Doppler Jitter: 0.014 rad (Nominal < 0.05 rad)', 18, y + 11);
-        doc.text('• SDR RF Phase-Cancellation: ARMED (Zero packet drop)', 18, y + 16);
-        doc.text('• Rogue Ground Station Detection: ZERO ANOMALIES', 18, y + 21);
-
-        // Right Box
-        doc.setFillColor(248, 250, 252);
-        doc.setDrawColor(226, 232, 240);
-        doc.roundedRect(14 + colW + 6, y, colW, 25, 2, 2, 'FD');
+        doc.setTextColor(100, 116, 139);
+        doc.text(m.label, x + 3.5, y + 5.5);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
+        doc.setFontSize(11);
         doc.setTextColor(15, 23, 42);
-        doc.text('Autonomous FIM Vault & Honeypot Trap', 14 + colW + 10, y + 5.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7);
-        doc.setTextColor(71, 85, 105);
-        doc.text('• Monitored Baselines: 38 mission-critical configs', 14 + colW + 10, y + 11);
-        doc.text('• Self-Healing SLA: < 0.8s automated rollback', 14 + colW + 10, y + 16);
-        doc.text('• Active Trap Port: 22222 (Auto-Banning active)', 14 + colW + 10, y + 21);
-
-        // Page 1 Footer
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7);
-        doc.setTextColor(148, 163, 184);
-        doc.text('CONFIDENTIAL // AEGIS SENTINEL DEFENSIVE SYSTEM // FOR OFFICIAL OPERATIONS ONLY', 14, pageHeight - 7);
-        doc.text('Page 1 of 2', pageWidth - 14, pageHeight - 7, { align: 'right' });
-
-        // ---------------- PAGE 2 ----------------
-        doc.addPage();
-
-        // Page 2 Header Banner
-        doc.setFillColor(15, 23, 42);
-        doc.rect(0, 0, pageWidth, 18, 'F');
-        doc.setFillColor(6, 182, 212);
-        doc.rect(0, 18, pageWidth, 1, 'F');
-
-        doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('AEGIS SENTINEL // INCIDENT TELEMETRY & FORENSIC EVENT LOGS', 14, 11);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(148, 163, 184);
-        doc.text(`Generated: ${now.toISOString()}`, pageWidth - 14, 11, { align: 'right' });
-
-        y = 25;
-
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('6. VERIFIED INCIDENT & SECURITY TELEMETRY LOGS', 14, y);
-
-        y += 4.5;
-        doc.setFillColor(30, 41, 59);
-        doc.rect(14, y, pageWidth - 28, 6, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
-        doc.text('EVENT ID', 17, y + 4.2);
-        doc.text('TIME', 36, y + 4.2);
-        doc.text('SEVERITY', 52, y + 4.2);
-        doc.text('SOURCE', 72, y + 4.2);
-        doc.text('INCIDENT SUMMARY & ACTIONS TAKEN', 105, y + 4.2);
-
-        y += 6;
-
-        events.forEach((evt, idx) => {
-          const rowH = 12.5;
-          doc.setFillColor(idx % 2 === 0 ? 255 : 248, 250, 252);
-          doc.rect(14, y, pageWidth - 28, rowH, 'F');
-          doc.setDrawColor(226, 232, 240);
-          doc.line(14, y + rowH, pageWidth - 14, y + rowH);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7);
-          doc.setTextColor(30, 41, 59);
-          doc.text(evt.id, 17, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(100, 116, 139);
-          doc.text(evt.timestamp, 36, y + 4.5);
-
-          if (evt.severity === 'nominal') {
-            doc.setTextColor(16, 149, 83);
-          } else if (evt.severity === 'warning') {
-            doc.setTextColor(217, 119, 6);
-          } else {
-            doc.setTextColor(225, 29, 72);
-          }
-          doc.setFont('helvetica', 'bold');
-          doc.text(evt.severity.toUpperCase(), 52, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(71, 85, 105);
-          doc.text(evt.source, 72, y + 4.5);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setTextColor(15, 23, 42);
-          const summaryTrim = doc.splitTextToSize(evt.summary, pageWidth - 120);
-          doc.text(summaryTrim[0] || evt.summary, 105, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.5);
-          doc.setTextColor(100, 116, 139);
-          const targetInfo = `Target: ${evt.target} ${evt.mitreRef ? `[${evt.mitreRef}]` : ''}`;
-          doc.text(targetInfo, 105, y + 8.5);
-
-          y += rowH;
-        });
-
-        y += 7.5;
-
-        // 7. Recommendations
-        doc.setTextColor(15, 23, 42);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
-        doc.text('7. BLUE TEAM IMMEDIATE RECOMMENDATIONS', 14, y);
-
-        y += 4.5;
-
-        const recommendations = [
-          { priority: 'P1 - URGENT', rec: 'Investigate Event EVT-8937 (Kerberos TGS RC4 request). Enforce AES-256 for all service principal accounts to eliminate offline cracking vulnerabilities.' },
-          { priority: 'P2 - HIGH', rec: 'Execute phase-out for VSAT boot signer RSA-2048 key. Upgrade bootloader validation logic to ML-DSA-65 (Dilithium) in accordance with NIST guidance.' },
-          { priority: 'P3 - MEDIUM', rec: 'Verify Ku-band transponder secondary carrier attenuation. Maintain continuous micro-Doppler spectrum recording for satellite uplink.' },
-        ];
-
-        recommendations.forEach((r) => {
-          doc.setFillColor(248, 250, 252);
-          doc.setDrawColor(226, 232, 240);
-          doc.roundedRect(14, y, pageWidth - 28, 11, 1.5, 1.5, 'FD');
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7);
-          doc.setTextColor(r.priority.startsWith('P1') ? 225 : (r.priority.startsWith('P2') ? 217 : 30), r.priority.startsWith('P1') ? 29 : (r.priority.startsWith('P2') ? 119 : 41), r.priority.startsWith('P1') ? 72 : (r.priority.startsWith('P2') ? 6 : 59));
-          doc.text(r.priority, 18, y + 4.5);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.8);
-          doc.setTextColor(51, 65, 85);
-          doc.text(r.rec, 18, y + 8.5);
-
-          y += 13;
-        });
-
-        y += 4;
-
-        // Digital Forensic Verification Seal
-        doc.setFillColor(241, 245, 249);
-        doc.roundedRect(14, y, pageWidth - 28, 17, 2, 2, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(15, 23, 42);
-        doc.text('DIGITAL VERIFICATION & FORENSIC ATTESTATION', 18, y + 5);
-
+        doc.text(m.val, x + 3.5, y + 12.5);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.5);
         doc.setTextColor(100, 116, 139);
-        doc.text(`Digital Signature: SHA256-${Date.now().toString(16).toUpperCase()}9F8A7B6C5D4E3F2A1098B`, 18, y + 9.5);
-        doc.text('Certified by AEGIS Omega Defensive Systems Framework. Zero tampering detected.', 18, y + 13.5);
-
+        doc.text(m.sub, x + 3.5, y + 17.5);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(16, 149, 83);
-        doc.text('STATUS: VERIFIED SECURE', pageWidth - 20, y + 11, { align: 'right' });
+        doc.text(m.status, x + cardW - 3.5, y + 5.5, { align: 'right' });
+      });
 
-        // Page 2 Footer
-        doc.setFont('helvetica', 'normal');
+      y += 29;
+
+      // 3. Cryptographic SBOM Table
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('3. CRYPTOGRAPHIC POSTURE & NIST PQC SBOM INVENTORY', 14, y);
+      y += 4.5;
+
+      doc.setFillColor(30, 41, 59);
+      doc.rect(14, y, pageWidth - 28, 6, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.text('COMPONENT', 18, y + 4.2);
+      doc.text('PRIMITIVE', 68, y + 4.2);
+      doc.text('CLASS', 108, y + 4.2);
+      doc.text('RISK', 148, y + 4.2);
+      doc.text('TARGET', pageWidth - 18, y + 4.2, { align: 'right' });
+      y += 6;
+
+      cryptoInventory.forEach((item, idx) => {
+        doc.setFillColor(idx % 2 === 0 ? 255 : 248, 250, 252);
+        doc.rect(14, y, pageWidth - 28, 6.8, 'F');
+        doc.setDrawColor(226, 232, 240);
+        doc.line(14, y + 6.8, pageWidth - 14, y + 6.8);
+        doc.setFont('helvetica', 'bold');
         doc.setFontSize(7);
-        doc.setTextColor(148, 163, 184);
-        doc.text('CONFIDENTIAL // AEGIS SENTINEL DEFENSIVE SYSTEM // FOR OFFICIAL OPERATIONS ONLY', 14, pageHeight - 7);
-        doc.text('Page 2 of 2', pageWidth - 14, pageHeight - 7, { align: 'right' });
+        doc.setTextColor(30, 41, 59);
+        doc.text(item.component, 18, y + 4.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        doc.text(item.primitive, 68, y + 4.5);
+        doc.text(item.algorithmClass, 108, y + 4.5);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(item.riskLevel === 'Compliant' ? 16 : 225, item.riskLevel === 'Compliant' ? 149 : 29, item.riskLevel === 'Compliant' ? 83 : 72);
+        doc.text(item.riskLevel.toUpperCase(), 148, y + 4.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100, 116, 139);
+        doc.text(item.timelineTarget, pageWidth - 18, y + 4.5, { align: 'right' });
+        y += 6.8;
+      });
 
-        const filename = `AEGIS_Executive_Security_Report_${now.toISOString().slice(0, 10)}.pdf`;
-        doc.save(filename);
-        setPdfSuccessMessage(`Executive PDF report "${filename}" downloaded successfully.`);
-        setTimeout(() => setPdfSuccessMessage(null), 6000);
-      } catch (err) {
-        console.error('Failed to generate PDF:', err);
-        alert('Could not generate PDF report. Please check browser console.');
-      } finally {
-        setIsGeneratingPdf(false);
-      }
-    }, 350);
+      y += 8;
+
+      // 4. Live Telemetry Sample
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('4. HASH-CHAINED TELEMETRY AUDIT LOG (RECENT EVENTS)', 14, y);
+      y += 4.5;
+
+      events.slice(0, 8).forEach((evt, idx) => {
+        if (y > pageHeight - 35) return;
+        const rowH = 10;
+        doc.setFillColor(idx % 2 === 0 ? 255 : 248, 250, 252);
+        doc.rect(14, y, pageWidth - 28, rowH, 'F');
+        doc.setDrawColor(226, 232, 240);
+        doc.line(14, y + rowH, pageWidth - 14, y + rowH);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(30, 41, 59);
+        doc.text(`${evt.id} [${evt.severity.toUpperCase()}]`, 17, y + 4);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        doc.text(evt.source, 52, y + 4);
+        const trimmed = doc.splitTextToSize(evt.summary, pageWidth - 102);
+        doc.text(trimmed[0] || evt.summary, 90, y + 4);
+        doc.setFontSize(6);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Target: ${evt.target} | Hash: ${(evt.eventHash || 'N/A').slice(0, 16)}`, 17, y + 8);
+        y += rowH;
+      });
+
+      // Digital Verification Seal with Real WebCrypto SHA-256 Digest
+      const sealY = pageHeight - 28;
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(14, sealY, pageWidth - 28, 16, 2, 2, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text('CRYPTOGRAPHIC ATTESTATION SEAL (WEBCRYPTO SHA-256)', 18, sealY + 5.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Report SHA-256: ${sha256Seal}`, 18, sealY + 10.5);
+      doc.text(`Ledger Chain Head: ${overview?.telemetryChain.chainHeadHash || 'N/A'}`, 18, sealY + 14);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(148, 163, 184);
+      doc.text('AEGIS SENTINEL DEFENSIVE OPERATIONS // OFFICIAL AUDIT EXPORT', 14, pageHeight - 6);
+
+      const filename = `AEGIS_Executive_Security_Report_${now.toISOString().slice(0, 10)}.pdf`;
+      doc.save(filename);
+      setPdfSuccessMessage(`Executive PDF report "${filename}" downloaded with SHA-256 seal.`);
+      setTimeout(() => setPdfSuccessMessage(null), 6000);
+    } catch (err) {
+      console.error('Failed to generate PDF:', err);
+      showToast('Could not generate PDF report. Please check console for details.', 'error');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
   };
+
+  const fimMatchPercent =
+    fimResult && fimResult.totalFiles > 0
+      ? `${((fimResult.verifiedCount / fimResult.totalFiles) * 100).toFixed(0)}%`
+      : '100%';
+  const pqcScore = overview?.cryptoAudit.pqcReadinessScore ?? 60.0;
+  const criticalAndWarningCount = events.filter((e) => e.severity !== 'nominal').length;
+  const criticalOnlyCount = events.filter((e) => e.severity === 'critical').length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row antialiased">
-      {/* ==================================================================== */}
-      {/* Responsive Sidebar Navigation                                       */}
-      {/* ==================================================================== */}
-
-      {/* Mobile Drawer Overlay */}
       {isMobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs md:hidden"
@@ -1889,30 +924,26 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Sidebar */}
       <aside
         className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 bg-slate-950 border-r border-slate-800/80 flex flex-col justify-between transition-transform duration-200 ease-in-out ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
         <div>
-          {/* Brand Wordmark & Lab Identity */}
           <div className="h-16 px-6 border-b border-slate-800/80 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-cyan-950/80 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-sm font-bold tracking-tight text-white block">
-                  AEGIS SENTINEL
-                </span>
+                <span className="text-sm font-bold tracking-tight text-white block">AEGIS SENTINEL</span>
                 <span className="text-[11px] text-slate-400 block -mt-0.5 font-medium">
-                  Cyber Defense Lab Console
+                  Quantum & Cyber Ops Console
                 </span>
               </div>
             </div>
 
-            {/* Mobile close button */}
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(false)}
@@ -1922,7 +953,6 @@ export default function App() {
             </button>
           </div>
 
-          {/* Navigation Links */}
           <nav className="p-4 space-y-1">
             <div className="px-3 pb-2 pt-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
               Security Operations
@@ -1934,7 +964,7 @@ export default function App() {
                 setActiveTab('overview');
                 setIsMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === 'overview'
                   ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
@@ -1953,7 +983,7 @@ export default function App() {
                 setActiveTab('telemetry');
                 setIsMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === 'telemetry'
                   ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
@@ -1963,9 +993,7 @@ export default function App() {
                 <Radio className="w-4 h-4 shrink-0" />
                 <span>Threat Telemetry</span>
               </div>
-              <span className="text-[11px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-slate-900">
-                {events.length}
-              </span>
+              <span className="text-[11px] font-mono text-slate-400">{events.length}</span>
             </button>
 
             <button
@@ -1974,7 +1002,7 @@ export default function App() {
                 setActiveTab('sbom');
                 setIsMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === 'sbom'
                   ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
@@ -1984,9 +1012,26 @@ export default function App() {
                 <KeyRound className="w-4 h-4 shrink-0" />
                 <span>PQC & Crypto SBOM</span>
               </div>
-              <span className="text-[11px] font-mono text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-950/40">
-                94.2%
-              </span>
+              <span className="text-[11px] font-mono text-emerald-400">{pqcScore}%</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('quantum');
+                setIsMobileMenuOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                activeTab === 'quantum'
+                  ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Atom className="w-4 h-4 shrink-0" />
+                <span>Quantum & Stealth Ops</span>
+              </div>
+              <span className="text-[11px] font-mono text-cyan-400">Live</span>
             </button>
 
             <div className="pt-5 px-3 pb-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
@@ -1999,7 +1044,7 @@ export default function App() {
                 setActiveTab('detection');
                 setIsMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === 'detection'
                   ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
@@ -2009,9 +1054,7 @@ export default function App() {
                 <Terminal className="w-4 h-4 shrink-0" />
                 <span>MITRE Detection Rules</span>
               </div>
-              <span className="text-[11px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-slate-900">
-                3
-              </span>
+              <span className="text-[11px] font-mono text-slate-400">{detectionRules.length}</span>
             </button>
 
             <button
@@ -2020,7 +1063,7 @@ export default function App() {
                 setActiveTab('newsletter');
                 setIsMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === 'newsletter'
                   ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
@@ -2030,37 +1073,30 @@ export default function App() {
                 <Newspaper className="w-4 h-4 shrink-0" />
                 <span>Lab Findings Bulletin</span>
               </div>
-              <span className="text-[10px] text-cyan-400 font-semibold uppercase">
-                Draft
-              </span>
+              <span className="text-[10px] text-cyan-400 font-semibold uppercase">Brief</span>
             </button>
           </nav>
         </div>
 
-        {/* Sidebar Footer / Node Info */}
         <div className="p-4 border-t border-slate-800/80 bg-slate-950/60 text-xs">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-slate-400">Node Status</span>
+            <span className="text-slate-400">Runtime Engine</span>
             <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Online & Armed</span>
+              <span>{overview?.fim.status === 'VERIFIED' ? 'Verified' : 'Syncing'}</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 font-mono space-y-0.5">
-            <div>Station: AEGIS-STATION-04</div>
-            <div>Crypto Engine: ML-KEM-768</div>
+            <div className="truncate">Host: {overview?.host.hostname || 'Connecting...'}</div>
+            <div>OpenSSL: {overview?.cryptoAudit.opensslVersion || 'Checking...'}</div>
           </div>
         </div>
       </aside>
 
-      {/* ==================================================================== */}
-      {/* Main Content Area                                                   */}
-      {/* ==================================================================== */}
+      {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar Contract (Zone 1: Breadcrumbs, Zone 2: Navigation controls, Zone 3: Actions) */}
         <header className="h-16 px-4 md:px-8 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-3">
-            {/* Hamburger on mobile */}
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
@@ -2070,28 +1106,23 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* Breadcrumb Trail */}
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-400 hidden sm:inline">AEGIS Lab</span>
-              <span className="text-slate-400 hidden sm:inline">/</span>
+              <span className="text-slate-400 hidden sm:inline">AEGIS Sentinel</span>
+              <span className="text-slate-600 hidden sm:inline">/</span>
               <span className="text-slate-400">Console</span>
-              <span className="text-slate-400">/</span>
-              <span className="text-white font-medium capitalize">
-                {activeTab}
-              </span>
+              <span className="text-slate-600">/</span>
+              <span className="text-white font-medium capitalize">{activeTab}</span>
             </div>
           </div>
 
-          {/* Actions Zone */}
           <div className="flex items-center gap-3">
-            {/* Time range selector */}
             <div className="hidden sm:flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs">
               {(['1h', '24h', '7d'] as const).map((range) => (
                 <button
                   key={range}
                   type="button"
                   onClick={() => setTimeRange(range)}
-                  className={`px-2.5 py-1 rounded font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
                     timeRange === range
                       ? 'bg-slate-800 text-white shadow-xs'
                       : 'text-slate-400 hover:text-slate-200'
@@ -2102,31 +1133,27 @@ export default function App() {
               ))}
             </div>
 
-            {/* Refresh Button */}
             <button
               type="button"
               onClick={handleRefresh}
               disabled={isRefreshing}
               className="p-2 text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg transition-colors cursor-pointer"
-              title="Refresh Telemetry Stream"
+              title="Refresh Live Metrics & Telemetry"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
             </button>
 
-            {/* Executive PDF Report Button */}
             <button
               type="button"
               onClick={handleDownloadExecutivePdf}
               disabled={isGeneratingPdf}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-lg transition-colors whitespace-nowrap shadow-xs cursor-pointer disabled:opacity-50"
-              title="Generate and Download Executive PDF Report"
             >
               <FileText className={`w-3.5 h-3.5 text-cyan-400 ${isGeneratingPdf ? 'animate-pulse' : ''}`} />
               <span className="hidden sm:inline">{isGeneratingPdf ? 'Compiling PDF...' : 'Executive PDF'}</span>
               <span className="sm:hidden">PDF</span>
             </button>
 
-            {/* Export Audit Report Button */}
             <button
               type="button"
               onClick={handleExportJson}
@@ -2139,150 +1166,170 @@ export default function App() {
           </div>
         </header>
 
-        {/* Content Body */}
+        {/* Non-blocking Toast Banner */}
+        {toastNotice && (
+          <div
+            className={`mx-4 md:mx-8 mt-4 px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+              toastNotice.type === 'success'
+                ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-200'
+                : toastNotice.type === 'error'
+                ? 'bg-rose-950/60 border-rose-700/50 text-rose-200'
+                : 'bg-cyan-950/60 border-cyan-700/50 text-cyan-200'
+            }`}
+          >
+            <span>{toastNotice.message}</span>
+            <button
+              type="button"
+              onClick={() => setToastNotice(null)}
+              className="opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <main className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto space-y-8">
-          {/* Welcome / Section Headline */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-white">
                 Defensive Telemetry & Cryptographic Audit
               </h1>
               <p className="text-xs text-slate-400 mt-0.5">
-                Real-time security telemetry, Post-Quantum migration tracking, and detection rule repository.
+                Live hash-chained security telemetry, NIST Post-Quantum SBOM tracking, and runtime integrity monitoring.
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-400">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>NIST PQC Standards: FIPS 203 & 204 Active</span>
+              <span>
+                NIST PQC Standards: FIPS 203 & 204 ·{' '}
+                {overview?.hasGeminiKey ? 'Gemini 4 Hydrogen Connected' : 'Local Runtime Mode'}
+              </span>
             </div>
           </div>
 
-          {/* ================================================================== */}
-          {/* Key Metrics Row using the reusable DashboardCard Component         */}
-          {/* ================================================================== */}
+          {/* Live Key Metrics Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <DashboardCard
-              title="PQC Readiness Score"
-              value="94.2%"
-              subtitle="NIST FIPS 203/204 compliance across 120 satellite endpoints."
-              status="nominal"
-              statusLabel="NIST Compliant"
+              title="PQC SBOM Readiness"
+              value={`${pqcScore}%`}
+              subtitle={`Authoritative inventory across ${cryptoInventory.length} cryptographic components.`}
+              status={pqcScore >= 80 ? 'nominal' : 'warning'}
+              statusLabel={pqcScore >= 80 ? 'NIST Compliant' : 'Migration Active'}
               icon={KeyRound}
-              trend={{ value: "+2.4%", isPositive: true, label: "vs prior quarter" }}
+              trend={{
+                value: `${overview?.cryptoAudit.compliantComponents ?? 3}/${cryptoInventory.length}`,
+                isPositive: true,
+                label: 'quantum-safe',
+              }}
               action={{
-                label: "View SBOM",
+                label: 'View SBOM',
                 onClick: () => setActiveTab('sbom'),
               }}
             >
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between text-slate-400 text-[11px]">
-                  <span>ML-KEM-768 Migration</span>
-                  <span className="font-mono text-emerald-400">113 / 120 Nodes</span>
+                  <span>FIPS 203 / AES-256 Posture</span>
+                  <span className="font-mono text-emerald-400">{pqcScore}%</span>
                 </div>
                 <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-emerald-400 h-full rounded-full" style={{ width: '94.2%' }} />
+                  <div className="bg-emerald-400 h-full rounded-full" style={{ width: `${pqcScore}%` }} />
                 </div>
               </div>
             </DashboardCard>
 
             <DashboardCard
-              title="Perimeter Threat Defenses"
-              value="1,248"
-              subtitle="Unauthorized connection attempts blocked and logged by Honeypot trap."
+              title="WAF & Rate Guard"
+              value={overview?.securityCounters.blockedRequests ?? 0}
+              subtitle="Malformed payloads, traversal probes, and rate-limit bursts blocked by server WAF."
               status="nominal"
-              statusLabel="0 Breaches"
+              statusLabel="WAF Armed"
               icon={ShieldCheck}
-              trend={{ value: "-14%", isPositive: true, label: "scan reduction" }}
+              trend={{
+                value: `${overview?.securityCounters.totalRequestsChecked ?? 0} checks`,
+                isPositive: true,
+                label: 'inspected live',
+              }}
               action={{
-                label: "Logs",
+                label: 'Logs',
                 onClick: () => setActiveTab('telemetry'),
               }}
             >
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Active Honeypot: Port 22222</span>
-                <span className="font-mono text-cyan-400">Auto-Banning</span>
+                <span>Body Cap & URI Filter</span>
+                <span className="font-mono text-cyan-400">64KB Strict</span>
               </div>
             </DashboardCard>
 
             <DashboardCard
               title="Host Integrity (FIM Vault)"
-              value="100%"
-              subtitle="Continuous SHA-256 validation across 38 mission-critical configs."
-              status="nominal"
-              statusLabel="Zero Drift"
+              value={fimMatchPercent}
+              subtitle={`Live SHA-256 digest checks across ${fimResult?.totalFiles ?? 0} server & app files.`}
+              status={fimResult?.driftCount === 0 ? 'nominal' : 'critical'}
+              statusLabel={fimResult?.driftCount === 0 ? 'Zero Drift' : 'Drift Detected'}
               icon={HardDrive}
-              trend={{ value: "0 drift", isPositive: true, label: "2s audit cycle" }}
+              trend={{
+                value: `${fimResult?.durationMs ?? 0}ms`,
+                isPositive: true,
+                label: 'last SHA-256 sweep',
+              }}
               action={{
-                label: "Inspect",
-                onClick: () => {
-                  alert('FIM Verification: All 38 monitored file baselines in /etc/satcom match pristine SHA-256 checksums.');
-                },
+                label: 'Verify Now',
+                onClick: handleRunFimVerify,
               }}
             >
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Self-Healing Engine</span>
-                <span className="font-mono text-emerald-400">Armed (&lt; 0.8s)</span>
+                <span>Verified Baselines</span>
+                <span className="font-mono text-emerald-400">
+                  {fimResult?.verifiedCount ?? 0} / {fimResult?.totalFiles ?? 0}
+                </span>
               </div>
             </DashboardCard>
 
             <DashboardCard
-              title="SIEM Correlation Queue"
-              value="3 Signals"
-              subtitle="High-fidelity behavioral patterns flagged for Blue Team verification."
-              status="warning"
-              statusLabel="Review Required"
+              title="Hash-Chained Signals"
+              value={`${criticalAndWarningCount} Signals`}
+              subtitle="Tamper-evident SHA-256 + HMAC-SHA256 sealed telemetry anomalies."
+              status={criticalOnlyCount > 0 ? 'critical' : criticalAndWarningCount > 0 ? 'warning' : 'nominal'}
+              statusLabel={
+                overview?.telemetryChain.valid ? 'Chain Verified' : 'Verify Chain'
+              }
               icon={ShieldAlert}
-              trend={{ value: "1 Critical", isPositive: false, label: "needs review" }}
+              trend={{
+                value: `${criticalOnlyCount} Critical`,
+                isPositive: criticalOnlyCount === 0,
+                label: `${overview?.telemetryChain.verifiedCount ?? events.length} sealed`,
+              }}
               action={{
-                label: "Investigate",
-                onClick: () => setActiveTab('detection'),
+                label: 'Quantum Ops',
+                onClick: () => setActiveTab('quantum'),
               }}
             >
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Top Detection</span>
-                <span className="font-mono text-amber-300">RC4 Kerberoasting</span>
+                <span>Chain Head</span>
+                <span className="font-mono text-cyan-300">
+                  {overview?.telemetryChain.chainHeadHash.slice(0, 12) || 'Initializing'}
+                </span>
               </div>
             </DashboardCard>
           </div>
 
-          {/* ================================================================== */}
-          {/* Tab 1: Overview & Threat Telemetry View                           */}
-          {/* ================================================================== */}
+          {/* Tab 1: Overview */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              {/* Executive Security Status & PDF Report Card */}
-              <div className="bg-gradient-to-r from-slate-900/90 via-slate-900/80 to-cyan-950/40 border border-cyan-500/25 rounded-xl p-5 relative overflow-hidden backdrop-blur-sm shadow-lg shadow-black/30">
+              {/* Executive PDF Card */}
+              <div className="bg-linear-to-r from-slate-900/90 via-slate-900/80 to-cyan-950/40 border border-cyan-500/25 rounded-xl p-5 backdrop-blur-sm shadow-lg shadow-black/30">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                   <div className="space-y-1.5 max-w-2xl">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-500/30 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-cyan-400" />
-                        Executive Compliance & Audit Engine
-                      </span>
-                      <span className="text-xs text-slate-400">Formal Briefing Ready</span>
+                    <div className="flex items-center gap-2 text-xs text-cyan-300 font-semibold">
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Executive Compliance & Audit Engine</span>
                     </div>
                     <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                       Executive Security Status & Forensic Audit Report (PDF)
                     </h2>
                     <p className="text-xs text-slate-300 leading-relaxed">
-                      Generate and download an official, vector-quality PDF report covering executive health posture (99.4% nominal), verified incident telemetry logs, NIST PQC (FIPS 203/204) readiness milestones, and Blue Team remediation priorities.
+                      Compiles an official PDF briefing populated from live SHA-256 FIM checks, PQC SBOM readiness ({pqcScore}%), tamper-evident telemetry logs, and a real WebCrypto SHA-256 document seal.
                     </p>
-                    <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-400">
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        A4 2-Page Formal Briefing
-                      </span>
-                      <span>·</span>
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
-                        SHA-256 Digital Verification Seal
-                      </span>
-                      <span>·</span>
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-                        NIST / CISA Standard Mapped
-                      </span>
-                    </div>
                   </div>
 
                   <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
@@ -2290,10 +1337,10 @@ export default function App() {
                       type="button"
                       onClick={handleDownloadExecutivePdf}
                       disabled={isGeneratingPdf}
-                      className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-all shadow-md shadow-cyan-950/60 disabled:opacity-60 cursor-pointer"
+                      className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-all disabled:opacity-60 cursor-pointer"
                     >
                       <FileText className={`w-4 h-4 ${isGeneratingPdf ? 'animate-spin' : ''}`} />
-                      <span>{isGeneratingPdf ? 'Compiling Official PDF...' : 'Download Executive PDF Report'}</span>
+                      <span>{isGeneratingPdf ? 'Compiling PDF...' : 'Download Executive PDF Report'}</span>
                     </button>
 
                     <button
@@ -2315,19 +1362,18 @@ export default function App() {
                 )}
               </div>
 
-              {/* Telemetry Filter & Table Section */}
+              {/* Live Telemetry Table */}
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 backdrop-blur-sm">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                   <div>
                     <h2 className="text-base font-semibold text-white">
-                      Live Telemetry & Correlated Security Events
+                      Live Hash-Chained Security Telemetry
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Real-time telemetry stream from endpoint sensors, honeypots, and crypto monitors.
+                      Real-time events from server FIM sweeps, cryptographic self-tests, WAF intercepts, and SSE drills.
                     </p>
                   </div>
 
-                  {/* Filter & Search Bar */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative">
                       <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2336,7 +1382,7 @@ export default function App() {
                         placeholder="Search events, sources, targets..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-9 pr-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 w-64"
+                        className="pl-9 pr-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-cyan-500/50 w-64"
                       />
                     </div>
 
@@ -2346,7 +1392,7 @@ export default function App() {
                           key={sev}
                           type="button"
                           onClick={() => setSeverityFilter(sev)}
-                          className={`px-2.5 py-1 rounded capitalize font-medium transition-colors ${
+                          className={`px-2.5 py-1 rounded capitalize font-medium transition-colors cursor-pointer ${
                             severityFilter === sev
                               ? 'bg-slate-800 text-white'
                               : 'text-slate-400 hover:text-slate-200'
@@ -2359,7 +1405,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Events Table */}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
@@ -2376,27 +1421,31 @@ export default function App() {
                       {filteredEvents.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-slate-500">
-                            No telemetry events matching the current search criteria.
+                            No telemetry events matching the current filter criteria.
                           </td>
                         </tr>
                       ) : (
-                        filteredEvents.map((evt) => (
+                        filteredEvents.slice(0, 15).map((evt) => (
                           <tr
                             key={evt.id}
-                            className="hover:bg-slate-800/30 transition-colors group cursor-pointer"
-                            onClick={() => setSelectedEvent(evt)}
+                            className="hover:bg-slate-800/30 transition-colors cursor-pointer"
+                            onClick={() => {
+                              setSelectedEvent(evt);
+                              setEventAiTriage(null);
+                              setEventTriageError(null);
+                            }}
                           >
                             <td className="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">
                               {evt.timestamp}
                             </td>
                             <td className="py-3 px-3 whitespace-nowrap">
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
+                                className={`font-medium capitalize ${
                                   evt.severity === 'nominal'
-                                    ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-800/40'
+                                    ? 'text-emerald-400'
                                     : evt.severity === 'warning'
-                                    ? 'bg-amber-950/40 text-amber-300 border border-amber-800/40'
-                                    : 'bg-rose-950/40 text-rose-300 border border-rose-800/40'
+                                    ? 'text-amber-300'
+                                    : 'text-rose-400'
                                 }`}
                               >
                                 {evt.severity}
@@ -2405,9 +1454,7 @@ export default function App() {
                             <td className="py-3 px-3 font-mono text-slate-300 whitespace-nowrap">
                               {evt.source}
                             </td>
-                            <td className="py-3 px-3 text-slate-200 max-w-md truncate">
-                              {evt.summary}
-                            </td>
+                            <td className="py-3 px-3 text-slate-200 max-w-md truncate">{evt.summary}</td>
                             <td className="py-3 px-3 font-mono text-slate-400 text-[11px] whitespace-nowrap">
                               {evt.target}
                             </td>
@@ -2417,10 +1464,12 @@ export default function App() {
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setSelectedEvent(evt);
+                                  setEventAiTriage(null);
+                                  setEventTriageError(null);
                                 }}
-                                className="text-cyan-400 hover:text-cyan-300 text-[11px] font-medium"
+                                className="text-cyan-400 hover:text-cyan-300 text-[11px] font-medium cursor-pointer"
                               >
-                                View Details
+                                Inspect
                               </button>
                             </td>
                           </tr>
@@ -2431,21 +1480,23 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Security Architecture & Quick References */}
+              {/* Architecture Summaries */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
                   <div className="flex items-center gap-2 mb-3">
                     <Radio className="w-4 h-4 text-cyan-400" />
                     <h3 className="text-sm font-semibold text-white">
-                      Satellite (VSAT) RF Physical Layer Defense
+                      Tamper-Evident Telemetry & WAF Guard
                     </h3>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Under CISA and NSA satellite security baselines, uplink feeds are evaluated for micro-Doppler jitter and anomalous beam phase transitions. Any deviation exceeding 0.05 rad triggers automated SDR (Software Defined Radio) carrier phase-cancellation, preventing ground-station signal injection.
+                    Every telemetry event generated by the server is chained via SHA-256 (`prevHash` → `eventHash`) and signed with an HMAC-SHA256 integrity tag, ensuring unauthorized log alteration is cryptographically detectable.
                   </p>
                   <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Active Carrier Verification</span>
-                    <span className="text-emerald-400 font-mono font-medium">Verified (0.014 rad baseline)</span>
+                    <span className="text-slate-400">Ledger Integrity</span>
+                    <span className="text-emerald-400 font-mono font-medium">
+                      {overview?.telemetryChain.valid ? 'Verified' : 'Pending'} ({overview?.telemetryChain.verifiedCount ?? 0} entries)
+                    </span>
                   </div>
                 </div>
 
@@ -2453,46 +1504,38 @@ export default function App() {
                   <div className="flex items-center gap-2 mb-3">
                     <Cpu className="w-4 h-4 text-emerald-400" />
                     <h3 className="text-sm font-semibold text-white">
-                      Autonomous Self-Healing FIM Protocol
+                      Continuous SHA-256 File Integrity Monitor
                     </h3>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Monitored critical system configurations are protected via immutable baseline snapshots. If unauthorized modification or tampering occurs, the integrity daemon restores the pristine copy from the secure vault in under 800 milliseconds and logs the triggering process PID.
+                    Core server, build, and application source files are hashed at startup using Node crypto SHA-256 and continuously re-verified against immutable digests with sub-millisecond drift detection.
                   </p>
                   <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Restoration Sla</span>
-                    <span className="text-emerald-400 font-mono font-medium">&lt; 0.8s Automated Rollback</span>
+                    <span className="text-slate-400">Last Sweep Latency</span>
+                    <span className="text-emerald-400 font-mono font-medium">
+                      {fimResult?.durationMs ?? 0} ms ({fimResult?.verifiedCount ?? 0} files)
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* ================================================================== */}
-          {/* Tab 2: Threat Telemetry Direct View                               */}
-          {/* ================================================================== */}
+          {/* Tab 2: Threat Telemetry */}
           {activeTab === 'telemetry' && (
             <div className="space-y-6">
-              {/* 7-Day Critical Security Alerts Trend Analysis (Recharts) */}
               <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-5 backdrop-blur-sm shadow-md">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950/60 text-rose-300 border border-rose-800/40 flex items-center gap-1">
-                        <TrendingUp className="w-3 h-3 text-rose-400" />
-                        7-Day Security Telemetry Trend
-                      </span>
-                      <span className="text-xs text-slate-400">Recharts Analytic Engine</span>
+                    <div className="flex items-center gap-2 text-xs text-rose-300 font-semibold">
+                      <TrendingUp className="w-3.5 h-3.5 text-rose-400" />
+                      <span>7-Day Baseline + Live Session Telemetry</span>
                     </div>
                     <h2 className="text-base sm:text-lg font-bold text-white tracking-tight mt-1">
-                      Critical Security Alerts & Incident Frequency
+                      Security Alerts & Automated Containment Frequency
                     </h2>
-                    <p className="text-xs text-slate-300 mt-0.5">
-                      Daily incident frequency showing high-severity intrusion probes, Kerberoasting attempts, and automated self-healing containment rates.
-                    </p>
                   </div>
 
-                  {/* Trend Filter Tabs & Interactive Probe Simulator */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-xs">
                       <button
@@ -2521,9 +1564,7 @@ export default function App() {
                         type="button"
                         onClick={() => setTrendView('all')}
                         className={`px-3 py-1 rounded font-medium transition-colors cursor-pointer ${
-                          trendView === 'all'
-                            ? 'bg-slate-800 text-white'
-                            : 'text-slate-400 hover:text-slate-200'
+                          trendView === 'all' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         Full Spectrum
@@ -2532,84 +1573,15 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={handleSimulateCriticalProbe}
+                      onClick={handleTriggerDrillFromTelemetryTab}
                       className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-200 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/60 rounded-lg transition-colors cursor-pointer"
-                      title="Simulate Inbound Critical Alert Probe to Test Real-Time Recharts Update"
                     >
                       <Zap className="w-3.5 h-3.5 text-rose-400" />
-                      <span>Simulate Critical Probe</span>
+                      <span>Run Kerberos RC4 Drill</span>
                     </button>
                   </div>
                 </div>
 
-                {/* 4 Summary Trend Badges */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                    <span className="text-[11px] font-medium text-slate-400 block uppercase tracking-wider">
-                      7-Day Critical Total
-                    </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl font-bold font-mono text-rose-400">
-                        {alertTrendData.reduce((acc, curr) => acc + curr.criticalAlerts, 0)}
-                      </span>
-                      <span className="text-[11px] text-rose-400/80 font-mono">Alerts</span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 mt-0.5 block">
-                      Daily avg: {(alertTrendData.reduce((acc, curr) => acc + curr.criticalAlerts, 0) / 7).toFixed(1)}
-                    </span>
-                  </div>
-
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                    <span className="text-[11px] font-medium text-slate-400 block uppercase tracking-wider">
-                      Auto-Mitigation Rate
-                    </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl font-bold font-mono text-emerald-400">
-                        {(
-                          (alertTrendData.reduce((acc, curr) => acc + curr.mitigated, 0) /
-                            alertTrendData.reduce((acc, curr) => acc + curr.criticalAlerts, 0)) *
-                          100
-                        ).toFixed(1)}%
-                      </span>
-                      <span className="text-[11px] text-emerald-400/80 font-mono">SLA &lt;0.8s</span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 mt-0.5 block">
-                      {alertTrendData.reduce((acc, curr) => acc + curr.mitigated, 0)} contained
-                    </span>
-                  </div>
-
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                    <span className="text-[11px] font-medium text-slate-400 block uppercase tracking-wider">
-                      Peak Spike Day
-                    </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl font-bold font-mono text-amber-300">
-                        Sep 21
-                      </span>
-                      <span className="text-[11px] text-amber-400/80 font-mono">11 alerts</span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 mt-0.5 block">
-                      Kerberos RC4 + RF Jitter
-                    </span>
-                  </div>
-
-                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                    <span className="text-[11px] font-medium text-slate-400 block uppercase tracking-wider">
-                      Scans Quarantined
-                    </span>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-2xl font-bold font-mono text-cyan-400">
-                        {alertTrendData.reduce((acc, curr) => acc + curr.scansBlocked, 0)}
-                      </span>
-                      <span className="text-[11px] text-cyan-400/80 font-mono">Probes</span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 mt-0.5 block">
-                      Port 22222 Trap
-                    </span>
-                  </div>
-                </div>
-
-                {/* Recharts Area Container */}
                 <div className="h-72 w-full pt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={alertTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -2628,67 +1600,29 @@ export default function App() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
-                      <XAxis
-                        dataKey="day"
-                        stroke="#94a3b8"
-                        tickLine={false}
-                        fontSize={11}
-                        dy={6}
-                      />
-                      <YAxis
-                        stroke="#94a3b8"
-                        tickLine={false}
-                        allowDecimals={false}
-                        fontSize={11}
-                      />
+                      <XAxis dataKey="day" stroke="#94a3b8" tickLine={false} fontSize={11} dy={6} />
+                      <YAxis stroke="#94a3b8" tickLine={false} allowDecimals={false} fontSize={11} />
                       <Tooltip
                         content={({ active, payload }) => {
                           if (active && payload && payload.length) {
                             const data = payload[0].payload as AlertTrendPoint;
                             return (
-                              <div className="bg-slate-950/95 border border-slate-700 p-3.5 rounded-lg shadow-xl text-xs space-y-2 backdrop-blur-md min-w-[210px]">
-                                <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                                  <span className="font-bold text-white">{data.day}</span>
-                                  <span className="font-mono text-[10px] text-slate-400">{data.fullDate}</span>
+                              <div className="bg-slate-950/95 border border-slate-700 p-3 rounded-lg shadow-xl text-xs space-y-1.5 min-w-[200px]">
+                                <div className="font-bold text-white border-b border-slate-800 pb-1">
+                                  {data.day} · {data.fullDate}
                                 </div>
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="flex items-center gap-1.5 text-rose-400 font-medium">
-                                      <span className="w-2 h-2 rounded-full bg-rose-500" />
-                                      Critical Alerts:
-                                    </span>
-                                    <span className="font-mono font-bold text-rose-300">{data.criticalAlerts}</span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                      Auto-Mitigated:
-                                    </span>
-                                    <span className="font-mono font-bold text-emerald-300">{data.mitigated}</span>
-                                  </div>
-                                  {trendView === 'all' && (
-                                    <div className="flex items-center justify-between gap-4">
-                                      <span className="flex items-center gap-1.5 text-amber-400 font-medium">
-                                        <span className="w-2 h-2 rounded-full bg-amber-500" />
-                                        Warnings:
-                                      </span>
-                                      <span className="font-mono font-bold text-amber-300">{data.warnings}</span>
-                                    </div>
-                                  )}
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="flex items-center gap-1.5 text-slate-400">
-                                      <span className="w-2 h-2 rounded-full bg-slate-500" />
-                                      Blocked Scans:
-                                    </span>
-                                    <span className="font-mono text-slate-300">{data.scansBlocked}</span>
-                                  </div>
+                                <div className="flex justify-between text-rose-300">
+                                  <span>Critical Alerts:</span>
+                                  <span className="font-mono font-bold">{data.criticalAlerts}</span>
                                 </div>
-                                {data.peakVector && (
-                                  <div className="mt-1 pt-1.5 border-t border-slate-800/80 text-[11px] text-slate-400 leading-tight">
-                                    <span className="text-cyan-400 font-medium">Vector: </span>
-                                    {data.peakVector}
-                                  </div>
-                                )}
+                                <div className="flex justify-between text-emerald-300">
+                                  <span>Mitigated:</span>
+                                  <span className="font-mono font-bold">{data.mitigated}</span>
+                                </div>
+                                <div className="flex justify-between text-slate-400">
+                                  <span>Blocked Requests:</span>
+                                  <span className="font-mono">{data.scansBlocked}</span>
+                                </div>
                               </div>
                             );
                           }
@@ -2697,24 +1631,22 @@ export default function App() {
                       />
                       <Legend wrapperStyle={{ paddingTop: '10px', fontSize: '11px' }} />
 
-                      {/* Render areas based on filter */}
                       {trendView === 'all' && (
                         <Area
                           type="monotone"
                           dataKey="warnings"
-                          name="System Warnings"
+                          name="Warnings"
                           stroke="#f59e0b"
                           strokeWidth={1.5}
                           fillOpacity={1}
                           fill="url(#warningGrad)"
                         />
                       )}
-
                       {(trendView === 'comparison' || trendView === 'all') && (
                         <Area
                           type="monotone"
                           dataKey="mitigated"
-                          name="Auto-Mitigated (FIM & SDR)"
+                          name="Auto-Mitigated"
                           stroke="#10b981"
                           strokeWidth={2}
                           strokeDasharray="4 4"
@@ -2722,49 +1654,35 @@ export default function App() {
                           fill="url(#mitigatedGrad)"
                         />
                       )}
-
                       <Area
                         type="monotone"
                         dataKey="criticalAlerts"
-                        name="Critical Security Alerts"
+                        name="Critical Alerts"
                         stroke="#f43f5e"
                         strokeWidth={2.5}
                         fillOpacity={1}
                         fill="url(#criticalGrad)"
-                        activeDot={{ r: 6, stroke: '#ffffff', strokeWidth: 2 }}
                       />
                     </AreaChart>
                   </ResponsiveContainer>
-                </div>
-
-                {/* Analytical Insight Footer */}
-                <div className="mt-4 pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                    <span>
-                      Correlated finding: Peak anomaly on <strong className="text-slate-200 font-mono">Sep 21 (11 Critical Alerts)</strong> was neutralized by automated SDR phase cancellation and honeypot isolation with zero unauthorized privilege escalation.
-                    </span>
-                  </div>
-                  <span className="font-mono text-[11px] text-cyan-400 shrink-0">
-                    SLA: 99.9% Autonomous Uptime
-                  </span>
                 </div>
               </div>
 
               {/* Full Sensor Event Log */}
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
-                <h2 className="text-base font-semibold text-white mb-2">
-                  Full Sensor Event Log
+                <h2 className="text-base font-semibold text-white mb-4">
+                  Full Hash-Chained Telemetry Event Log
                 </h2>
-                <p className="text-xs text-slate-400 mb-4">
-                  Granular event telemetry including cryptographic negotiations, honeypot traps, and RF signal monitoring.
-                </p>
-
                 <div className="space-y-3">
                   {events.map((evt) => (
                     <div
                       key={evt.id}
-                      className="p-4 rounded-lg bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition-colors"
+                      onClick={() => {
+                        setSelectedEvent(evt);
+                        setEventAiTriage(null);
+                        setEventTriageError(null);
+                      }}
+                      className="p-4 rounded-lg bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition-colors cursor-pointer"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                         <div className="flex items-center gap-2">
@@ -2777,38 +1695,20 @@ export default function App() {
                                 : 'bg-rose-400'
                             }`}
                           />
-                          <span className="font-mono text-xs font-semibold text-white">
-                            {evt.id}
-                          </span>
+                          <span className="font-mono text-xs font-semibold text-white">{evt.id}</span>
                           <span className="text-slate-500">·</span>
-                          <span className="text-xs font-medium text-slate-300">
-                            {evt.source}
-                          </span>
+                          <span className="text-xs font-medium text-slate-300">{evt.source}</span>
                         </div>
-                        <div className="flex items-center gap-3 text-xs text-slate-400">
-                          <span className="font-mono">{evt.timestamp}</span>
-                          <span className="px-2 py-0.5 rounded bg-slate-900 text-slate-300 text-[11px]">
-                            {evt.category}
-                          </span>
+                        <div className="flex items-center gap-3 text-xs text-slate-400 font-mono">
+                          <span>{evt.timestamp}</span>
+                          <span>{evt.category}</span>
                         </div>
                       </div>
-
-                      <p className="text-xs text-slate-200 font-medium">
-                        {evt.summary}
-                      </p>
-                      <p className="text-xs text-slate-400 mt-1">
-                        {evt.details}
-                      </p>
-
-                      <div className="mt-3 pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="font-mono text-slate-400">
-                          Target: {evt.target}
-                        </span>
-                        {evt.mitreRef && (
-                          <span className="text-cyan-400 font-medium">
-                            MITRE Reference: {evt.mitreRef}
-                          </span>
-                        )}
+                      <p className="text-xs text-slate-200 font-medium">{evt.summary}</p>
+                      <p className="text-xs text-slate-400 mt-1">{evt.details}</p>
+                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                        <span>Target: {evt.target}</span>
+                        {evt.eventHash && <span>SHA-256: {evt.eventHash.slice(0, 16)}...</span>}
                       </div>
                     </div>
                   ))}
@@ -2817,9 +1717,7 @@ export default function App() {
             </div>
           )}
 
-          {/* ================================================================== */}
-          {/* Tab 3: Cryptographic SBOM & Post-Quantum Compliance               */}
-          {/* ================================================================== */}
+          {/* Tab 3: Cryptographic SBOM & Google Search Advisories Widget */}
           {activeTab === 'sbom' && (
             <div className="space-y-6">
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
@@ -2829,7 +1727,7 @@ export default function App() {
                       Cryptographic Software Bill of Materials (CBOM)
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Tracking cryptographic algorithms against upcoming NIST Post-Quantum standards (FIPS 203/204).
+                      Authoritative cryptographic primitives mapped against NIST Post-Quantum standards (FIPS 203/204).
                     </p>
                   </div>
                   <button
@@ -2837,11 +1735,11 @@ export default function App() {
                     onClick={() => {
                       const cyclonedx = {
                         bomFormat: 'CycloneDX',
-                        specVersion: '1.4',
+                        specVersion: '1.5',
                         version: 1,
                         metadata: {
                           timestamp: new Date().toISOString(),
-                          component: { name: 'Aegis Sentinel Suite', version: '2.6.0' },
+                          component: { name: 'Aegis Sentinel Security Suite', version: '3.0.0' },
                         },
                         components: cryptoInventory.map((item) => ({
                           name: item.component,
@@ -2853,12 +1751,19 @@ export default function App() {
                           ],
                         })),
                       };
-                      handleCopy(JSON.stringify(cyclonedx, null, 2), 'cyclonedx');
-                      alert('CycloneDX CBOM JSON copied to clipboard!');
+                      handleCopy(
+                        JSON.stringify(cyclonedx, null, 2),
+                        'cyclonedx',
+                        'CycloneDX CBOM JSON copied to clipboard.'
+                      );
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" />
+                    {copiedKey === 'cyclonedx' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
                     <span>Copy CycloneDX JSON</span>
                   </button>
                 </div>
@@ -2872,7 +1777,7 @@ export default function App() {
                         <th className="pb-3 px-3">Classification</th>
                         <th className="pb-3 px-3">Risk Status</th>
                         <th className="pb-3 px-3">Target Deadline</th>
-                        <th className="pb-3 px-3">Remediation Action</th>
+                        <th className="pb-3 px-3 text-right">Advisories</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/50">
@@ -2890,10 +1795,8 @@ export default function App() {
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
-                                item.riskLevel === 'Compliant'
-                                  ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-800/40'
-                                  : 'bg-rose-950/40 text-rose-300 border border-rose-800/40'
+                              className={`font-medium ${
+                                item.riskLevel === 'Compliant' ? 'text-emerald-400' : 'text-rose-400'
                               }`}
                             >
                               {item.riskLevel}
@@ -2902,8 +1805,19 @@ export default function App() {
                           <td className="py-3 px-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">
                             {item.timelineTarget}
                           </td>
-                          <td className="py-3 px-3 text-slate-300 max-w-sm">
-                            {item.recommendedAction}
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSBOMAdvisoryFilter(item.component);
+                                document
+                                  .getElementById('crypto-advisories-widget')
+                                  ?.scrollIntoView({ behavior: 'smooth' });
+                              }}
+                              className="px-2.5 py-1 text-[11px] font-medium text-cyan-300 bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-700/40 rounded transition-colors cursor-pointer"
+                            >
+                              Inspect Advisories
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -2911,12 +1825,41 @@ export default function App() {
                   </table>
                 </div>
               </div>
+
+              {/* Google Search-Grounded + OSV.dev Crypto SBOM Advisories Widget */}
+              <CryptoAdvisoriesWidget
+                cryptoInventory={cryptoInventory}
+                selectedComponentFilter={selectedSBOMAdvisoryFilter}
+                onSelectComponentFilter={setSelectedSBOMAdvisoryFilter}
+                hasGeminiKey={overview?.hasGeminiKey}
+              />
             </div>
           )}
 
-          {/* ================================================================== */}
-          {/* Tab 4: MITRE ATT&CK Detection Engineering Rules                    */}
-          {/* ================================================================== */}
+          {/* Tab 4: Quantum & Stealth Operations */}
+          {activeTab === 'quantum' && (
+            <div className="space-y-6">
+              <QuantumStealthPanel
+                overview={overview}
+                fimResult={fimResult}
+                bifrostStatus={bifrostStatus}
+                cryptoAudit={cryptoAudit}
+                onRunFimVerify={handleRunFimVerify}
+                onRotateBifrost={handleRotateBifrost}
+                onTriggerBifrostTamperTest={handleTriggerBifrostTamperTest}
+                onRunCryptoAudit={handleRunCryptoAudit}
+                isVerifyingFim={isVerifyingFim}
+                isBifrostBusy={isBifrostBusy}
+                isAuditingCrypto={isAuditingCrypto}
+              />
+              <QuantumStealthPing
+                hostName={overview?.host.hostname}
+                chainHead={overview?.telemetryChain.chainHeadHash}
+              />
+            </div>
+          )}
+
+          {/* Tab 5: MITRE Detection Rules */}
           {activeTab === 'detection' && (
             <div className="space-y-6">
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5">
@@ -2925,7 +1868,7 @@ export default function App() {
                     Defensive Detection Engineering (MITRE ATT&CK Mappings)
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Defensive SIEM correlation and telemetry rules engineered for lab research publications and SOC operations.
+                    SIEM correlation and Sigma blueprints mapped to active detection rules.
                   </p>
                 </div>
 
@@ -2938,43 +1881,36 @@ export default function App() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-cyan-950/50 text-cyan-300 border border-cyan-800/40">
+                            <span className="font-mono text-xs font-semibold text-cyan-300">
                               {rule.mitreId}
                             </span>
-                            <h3 className="text-sm font-semibold text-white">
-                              {rule.title}
-                            </h3>
+                            <span className="text-slate-600">·</span>
+                            <h3 className="text-sm font-semibold text-white">{rule.title}</h3>
                           </div>
                           <p className="text-xs text-slate-400 mt-1">
-                            Technique: <span className="text-slate-300 font-medium">{rule.technique}</span> · Primary Telemetry: <span className="font-mono text-slate-300">{rule.targetLog}</span>
+                            Technique: <span className="text-slate-300 font-medium">{rule.technique}</span> · Log:{' '}
+                            <span className="font-mono text-slate-300">{rule.targetLog}</span>
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                              rule.severity === 'Critical'
-                                ? 'bg-rose-950/40 text-rose-300 border border-rose-800/40'
-                                : 'bg-amber-950/40 text-amber-300 border border-amber-800/40'
-                            }`}
-                          >
-                            {rule.severity} Priority
-                          </span>
-                        </div>
+                        <span
+                          className={`text-xs font-semibold ${
+                            rule.severity === 'Critical' ? 'text-rose-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {rule.severity} Priority
+                        </span>
                       </div>
 
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {rule.logicSummary}
-                      </p>
+                      <p className="text-xs text-slate-300 leading-relaxed">{rule.logicSummary}</p>
 
-                      {/* Sigma Rule Code Block */}
                       <div className="relative mt-2">
                         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900 border border-slate-800 rounded-t-lg text-[11px] text-slate-400">
                           <span>Sigma Detection Signature</span>
                           <button
                             type="button"
-                            onClick={() => handleCopy(rule.sigmaSnippet, rule.id)}
-                            className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors"
+                            onClick={() => handleCopy(rule.sigmaSnippet, rule.id, 'Sigma rule copied.')}
+                            className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors cursor-pointer"
                           >
                             {copiedKey === rule.id ? (
                               <>
@@ -3000,128 +1936,103 @@ export default function App() {
             </div>
           )}
 
-          {/* ================================================================== */}
-          {/* Tab 5: Cybersecurity Lab Research Findings & Newsletter Draft      */}
-          {/* ================================================================== */}
+          {/* Tab 6: Lab Findings Bulletin */}
           {activeTab === 'newsletter' && (
             <div className="space-y-6">
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-slate-800">
                   <div>
                     <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider block mb-1">
-                      Cybersecurity Lab Bulletin Draft
+                      Cybersecurity Lab Bulletin
                     </span>
-                    <h2 className="text-xl font-bold text-white">
-                      {newsletterDraft.title}
-                    </h2>
+                    <h2 className="text-xl font-bold text-white">{newsletterDraft.title}</h2>
                     <p className="text-xs text-slate-400 mt-1">
                       {newsletterDraft.author} · {newsletterDraft.date}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const fullMarkdown = `# ${newsletterDraft.title}\n**${newsletterDraft.author}** | ${newsletterDraft.date}\n\n` +
-                          newsletterDraft.sections.map((s) => `## ${s.heading}\n\n${s.body}`).join('\n\n');
-                        handleCopy(fullMarkdown, 'newsletter-md');
-                        alert('Full Newsletter Markdown copied to clipboard!');
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Markdown</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fullMarkdown =
+                        `# ${newsletterDraft.title}\n**${newsletterDraft.author}** | ${newsletterDraft.date}\n\n` +
+                        newsletterDraft.sections.map((s) => `## ${s.heading}\n\n${s.body}`).join('\n\n');
+                      handleCopy(
+                        fullMarkdown,
+                        'newsletter-md',
+                        'Research bulletin Markdown copied to clipboard.'
+                      );
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Markdown</span>
+                  </button>
                 </div>
 
                 <div className="space-y-6 pt-6">
                   {newsletterDraft.sections.map((sec, idx) => (
                     <div key={idx} className="space-y-2">
-                      <h3 className="text-sm font-semibold text-cyan-300">
-                        {sec.heading}
-                      </h3>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {sec.body}
-                      </p>
+                      <h3 className="text-sm font-semibold text-cyan-300">{sec.heading}</h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">{sec.body}</p>
                     </div>
                   ))}
-                </div>
-
-                {/* Newsletter References and Defense Checklists */}
-                <div className="mt-8 pt-6 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="p-4 rounded-lg bg-slate-950 border border-slate-800/80">
-                    <h4 className="font-semibold text-white mb-1">Key Action Items for Lab Subscribers</h4>
-                    <ul className="list-disc list-inside text-slate-400 space-y-1 text-[11px]">
-                      <li>Deploy hybrid ML-KEM/X25519 for all TLS 1.3 edge termination gateways.</li>
-                      <li>Audit Active Directory Event ID 4769 for RC4 encryption downgrade abuse.</li>
-                      <li>Implement out-of-band automated configuration integrity baselines.</li>
-                    </ul>
-                  </div>
-
-                  <div className="p-4 rounded-lg bg-slate-950 border border-slate-800/80">
-                    <h4 className="font-semibold text-white mb-1">Audited Compliance Standards</h4>
-                    <div className="text-slate-400 text-[11px] space-y-1">
-                      <div>· NIST FIPS 203 (ML-KEM Key Encapsulation)</div>
-                      <div>· NIST FIPS 204 (ML-DSA Digital Signatures)</div>
-                      <div>· NSA Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)</div>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>
           )}
         </main>
 
-        {/* ==================================================================== */}
-        {/* Active Threat Console (Live Stream & Typewriter Display)            */}
-        {/* ==================================================================== */}
+        {/* Bottom Real-Time Active Threat Console (SSE + Typewriter) */}
         <ActiveThreatConsole
           onEventStreamed={(streamEvt) => {
-            if (streamEvt.severity === 'critical') {
+            setEvents((prev) => {
+              if (prev.some((e) => e.id === streamEvt.id)) return prev;
+              return [streamEvt, ...prev.slice(0, 49)];
+            });
+            if (streamEvt.severity === 'critical' || streamEvt.severity === 'warning') {
               setAlertTrendData((prev) =>
                 prev.map((d, idx) =>
                   idx === prev.length - 1
                     ? {
                         ...d,
-                        criticalAlerts: d.criticalAlerts + 1,
-                        mitigated: d.mitigated + 1,
+                        criticalAlerts:
+                          streamEvt.severity === 'critical' ? d.criticalAlerts + 1 : d.criticalAlerts,
+                        warnings: streamEvt.severity === 'warning' ? d.warnings + 1 : d.warnings,
+                        mitigated: streamEvt.severity === 'critical' ? d.mitigated + 1 : d.mitigated,
                       }
                     : d
                 )
               );
             }
           }}
-          onInspectEvent={(evt) => setSelectedEvent(evt)}
+          onInspectEvent={(evt) => {
+            setSelectedEvent(evt);
+            setEventAiTriage(null);
+            setEventTriageError(null);
+          }}
         />
       </div>
 
-      {/* ==================================================================== */}
-      {/* Event Details Inspection Modal                                       */}
-      {/* ==================================================================== */}
+      {/* Event Inspection + AI Forensic Triage Modal */}
       {selectedEvent && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setSelectedEvent(null)}
         >
           <div
-            className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl space-y-4"
+            className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between">
               <div>
-                <span className="text-[11px] font-mono text-cyan-400">
-                  {selectedEvent.id}
-                </span>
-                <h3 className="text-base font-bold text-white mt-0.5">
-                  {selectedEvent.summary}
-                </h3>
+                <span className="text-[11px] font-mono text-cyan-400">{selectedEvent.id}</span>
+                <h3 className="text-base font-bold text-white mt-0.5">{selectedEvent.summary}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedEvent(null)}
-                className="p-1 text-slate-400 hover:text-white rounded"
+                className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3144,10 +2055,16 @@ export default function App() {
                 <span className="text-slate-400">Severity:</span>
                 <span className="capitalize font-medium text-emerald-400">{selectedEvent.severity}</span>
               </div>
-              {selectedEvent.mitreRef && (
-                <div className="flex justify-between">
-                  <span className="text-slate-400">MITRE ATT&CK:</span>
-                  <span className="text-amber-300 font-medium">{selectedEvent.mitreRef}</span>
+              {selectedEvent.eventHash && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400 shrink-0">SHA-256 Hash:</span>
+                  <span className="font-mono text-slate-300 truncate">{selectedEvent.eventHash}</span>
+                </div>
+              )}
+              {selectedEvent.hmacTag && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400 shrink-0">HMAC-SHA256:</span>
+                  <span className="font-mono text-emerald-400 truncate">{selectedEvent.hmacTag}</span>
                 </div>
               )}
             </div>
@@ -3157,34 +2074,63 @@ export default function App() {
               {selectedEvent.details}
             </div>
 
-            <div className="flex justify-end pt-2">
+            {eventTriageError && (
+              <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/50 text-xs text-amber-200">
+                {eventTriageError}
+              </div>
+            )}
+
+            {eventAiTriage && (
+              <div className="p-4 rounded-lg bg-slate-950 border border-cyan-500/30 space-y-2 text-xs">
+                <div className="flex justify-between font-bold text-white">
+                  <span>{eventAiTriage.threatClassification}</span>
+                  <span className="text-cyan-400 font-mono">Risk {eventAiTriage.riskScore}/100</span>
+                </div>
+                <p className="text-slate-300">{eventAiTriage.quantumHndlExposure}</p>
+                <ul className="list-disc list-inside text-emerald-300 space-y-1">
+                  {eventAiTriage.containmentPlaybook.map((step, i) => (
+                    <li key={i}>{step}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => handleAnalyzeSelectedEvent(selectedEvent)}
+                disabled={isTriagingEvent}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${isTriagingEvent ? 'animate-spin' : ''}`} />
+                <span>{isTriagingEvent ? 'Analyzing...' : 'Triage with Gemini AI'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSelectedEvent(null)}
                 className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
               >
-                Close Diagnostic
+                Close
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Executive PDF Report Structure Preview Modal */}
+      {/* Executive PDF Preview Modal */}
       {showPdfPreviewModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl max-w-2xl w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-cyan-950/80 border border-cyan-500/40 text-cyan-400">
-                  <FileText className="w-5 h-5" />
-                </div>
+                <FileText className="w-5 h-5 text-cyan-400" />
                 <div>
                   <h3 className="text-sm font-bold text-white">
                     Executive Security Status & Forensic Audit Report Preview
                   </h3>
                   <span className="text-[11px] text-slate-400 font-mono">
-                    Document Specification: A4 2-Page Official Briefing (vector PDF)
+                    Populated dynamically from live server telemetry & WebCrypto SHA-256 seal
                   </span>
                 </div>
               </div>
@@ -3197,87 +2143,53 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-300 font-semibold">
-                  <span className="text-cyan-400">Section 1: Executive Posture Assessment</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Page 1</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Summarizes enterprise security health (99.4% stability, 0 confirmed breaches), zero-trust enforcement status, and automated honeypot trap defense efficiency.
-                </p>
+            <div className="space-y-3 text-xs text-slate-300">
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <strong className="text-cyan-400 block mb-1">1. Executive Posture Assessment</strong>
+                Live FIM verification ({fimResult?.verifiedCount ?? 0}/{fimResult?.totalFiles ?? 0}), PQC readiness ({pqcScore}%), and hash-chain audit summary.
               </div>
-
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-300 font-semibold">
-                  <span className="text-cyan-400">Section 2: Core Security Metrics & KPIs</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Page 1</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Includes PQC readiness score (94.2%), 1,248 perimeter threat intercepts, 100% host integrity baseline validation, and active correlation signals.
-                </p>
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <strong className="text-cyan-400 block mb-1">2. Live Runtime Metrics & WAF Counters</strong>
+                Real-time WAF blocks ({overview?.securityCounters.blockedRequests ?? 0}), API inspection count, and host resource health.
               </div>
-
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-300 font-semibold">
-                  <span className="text-cyan-400">Section 3: 7-Day Critical Incident Trend Summary</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Page 1</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Breakdown of 40 total critical alerts over 7 days, 97.5% automated containment rate, peak incident on Sep 21, and mean containment time of 0.78 seconds.
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-300 font-semibold">
-                  <span className="text-cyan-400">Section 4 & 5: NIST PQC Inventory & Satellite RF Physical Layer</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Page 1</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Comprehensive audit of cryptographic primitives (FIPS 203 ML-KEM, FIPS 204 ML-DSA, legacy RSA-2048 phase-out) and Ku/Ka-band micro-Doppler RF telemetry.
-                </p>
-              </div>
-
-              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-300 font-semibold">
-                  <span className="text-cyan-400">Section 6 & 7: Verified Telemetry Logs & Recommendations</span>
-                  <span className="text-[10px] font-mono text-cyan-400">Page 2</span>
-                </div>
-                <p className="text-slate-400 leading-relaxed">
-                  Chronological incident event table with severity, source, target, forensic details, prioritized Blue Team action items, and cryptographic attestation seal.
-                </p>
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <strong className="text-cyan-400 block mb-1">3. NIST PQC SBOM Inventory & Hash-Chained Events</strong>
+                Full cryptographic SBOM matrix, recent hash-chained telemetry logs, and WebCrypto SHA-256 report seal.
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-800">
-              <span className="text-[11px] text-slate-400 font-mono">
-                File: AEGIS_Executive_Security_Report_{new Date().toISOString().slice(0, 10)}.pdf
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPdfPreviewModal(false)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPdfPreviewModal(false);
-                    handleDownloadExecutivePdf();
-                  }}
-                  disabled={isGeneratingPdf}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors shadow-sm cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Generate & Download PDF</span>
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowPdfPreviewModal(false)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPdfPreviewModal(false);
+                  handleDownloadExecutivePdf();
+                }}
+                disabled={isGeneratingPdf}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Generate & Download PDF</span>
+              </button>
             </div>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AegisDashboardContent />
+    </ErrorBoundary>
   );
 }
