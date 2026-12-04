@@ -26,11 +26,23 @@ async function waitForServer(targetUrl, timeoutMs = 20000) {
 async function runVerificationSuite(targetUrl) {
   console.log(`[verify-live] Running live security & telemetry checks against ${targetUrl}`);
 
-  // 1. Frontend HTML shell check
+  // 1. Frontend HTML shell & PWA Manifest/Service Worker check
   const htmlRes = await fetch(`${targetUrl}/`, { cache: 'no-store' });
   assert.equal(htmlRes.status, 200, 'Root path must return HTTP 200');
   const htmlBody = await htmlRes.text();
   assert.match(htmlBody, /Aegis Sentinel/i, 'Root HTML must serve Aegis Sentinel shell');
+
+  const manifestRes = await fetch(`${targetUrl}/manifest.json`, { cache: 'no-store' });
+  assert.equal(manifestRes.status, 200, '/manifest.json must return HTTP 200');
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.display, 'standalone', 'PWA manifest display must be standalone');
+  assert.ok(manifest.short_name && manifest.short_name.length <= 12, 'PWA manifest short_name must be <= 12 chars');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 2, 'PWA manifest must declare icons');
+
+  if (shouldSpawn) {
+    const swRes = await fetch(`${targetUrl}/sw.js`, { cache: 'no-store' });
+    assert.equal(swRes.status, 200, 'Production build must serve /sw.js service worker');
+  }
 
   // 2. Security headers & health endpoint check
   const healthRes = await fetch(`${targetUrl}/api/health`, { cache: 'no-store' });

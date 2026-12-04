@@ -48,6 +48,8 @@ import { ActiveThreatConsole } from './components/ActiveThreatConsole';
 import { CryptoAdvisoriesWidget } from './components/CryptoAdvisoriesWidget';
 import { QuantumStealthPanel } from './components/QuantumStealthPanel';
 import { QuantumStealthPing } from './components/QuantumStealthPing';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   MITRE_DETECTION_RULES,
   MITRE_TACTICS,
@@ -1149,6 +1151,7 @@ function AegisDashboardContent() {
           </div>
 
           <div className="flex items-center gap-3">
+            <PWAInstallButton />
             <div className="hidden sm:flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs">
               {(['1h', '24h', '7d'] as const).map((range) => (
                 <button
@@ -2416,6 +2419,7 @@ function AegisDashboardContent() {
           </div>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }
