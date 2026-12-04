@@ -55,6 +55,10 @@ import {
   MITRE_TACTICS,
   MITRE_APT_ACTORS
 } from './data/mitreDetectionRules';
+import {
+  HARDENED_MITRE_RULES,
+  HARDENED_CVE_FAMILIES
+} from './data/hardenedRules';
 import type {
   SecurityStatus,
   TelemetryEvent,
@@ -67,6 +71,25 @@ import type {
   CryptoSelfAuditResult,
   AiForensicAnalysis
 } from './types/security';
+
+const ALL_DETECTION_RULES: DetectionRule[] = [
+  ...HARDENED_MITRE_RULES,
+  ...MITRE_DETECTION_RULES,
+];
+
+const ALL_RULE_TACTICS: string[] = Array.from(
+  new Set([
+    ...MITRE_TACTICS,
+    ...HARDENED_MITRE_RULES.map((r) => r.tactic).filter((t): t is string => Boolean(t)),
+  ])
+);
+
+const ALL_TRACKED_ACTORS: string[] = Array.from(
+  new Set([
+    ...MITRE_APT_ACTORS,
+    ...HARDENED_MITRE_RULES.flatMap((r) => r.actorGroups ?? []),
+  ])
+);
 
 export interface DashboardCardProps {
   title: string;
@@ -471,7 +494,7 @@ function AegisDashboardContent() {
 
   const cryptoInventory = overview?.sbomInventory ?? DEFAULT_CRYPTO_INVENTORY;
 
-  const detectionRules: DetectionRule[] = MITRE_DETECTION_RULES;
+  const detectionRules: DetectionRule[] = ALL_DETECTION_RULES;
 
   const filteredTelemetryLogEvents = useMemo(() => {
     const q = telemetryLogSearch.trim().toLowerCase();
@@ -509,7 +532,8 @@ function AegisDashboardContent() {
         rule.title.toLowerCase().includes(q) ||
         rule.technique.toLowerCase().includes(q) ||
         rule.logicSummary.toLowerCase().includes(q) ||
-        (rule.actorGroups ?? []).some((a) => a.toLowerCase().includes(q));
+        (rule.actorGroups ?? []).some((a) => a.toLowerCase().includes(q)) ||
+        (rule.cveRefs ?? []).some((c) => c.toLowerCase().includes(q));
       return matchesTactic && matchesSeverity && matchesQuery;
     });
   }, [detectionRules, ruleTacticFilter, ruleSeverityFilter, ruleSearchQuery]);
@@ -2001,7 +2025,7 @@ function AegisDashboardContent() {
                       Defensive Detection Engineering (MITRE ATT&amp;CK &amp; APT Mappings)
                     </h2>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      {detectionRules.length} Sigma blueprints across {MITRE_TACTICS.length} Enterprise Tactics and {MITRE_APT_ACTORS.length} nation-state threat actor profiles, tuned for CVE/RCE &amp; zero-day defense.
+                      {detectionRules.length} Sigma blueprints ({HARDENED_MITRE_RULES.length} CVE/zero-day hardened + {MITRE_DETECTION_RULES.length} baseline) across {ALL_RULE_TACTICS.length} Enterprise Tactics, {HARDENED_CVE_FAMILIES.length} CVE vectors, and {ALL_TRACKED_ACTORS.length} threat actor profiles.
                     </p>
                   </div>
 
@@ -2027,8 +2051,8 @@ function AegisDashboardContent() {
                       }}
                       className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-hidden focus:border-cyan-500"
                     >
-                      <option value="ALL">All Tactics ({MITRE_TACTICS.length})</option>
-                      {MITRE_TACTICS.map((tactic) => (
+                      <option value="ALL">All Tactics ({ALL_RULE_TACTICS.length})</option>
+                      {ALL_RULE_TACTICS.map((tactic) => (
                         <option key={tactic} value={tactic}>
                           {tactic}
                         </option>
@@ -2058,7 +2082,7 @@ function AegisDashboardContent() {
                     <strong className="text-cyan-300">{filteredDetectionRules.length}</strong> matching rules
                   </span>
                   <span className="font-mono text-[11px]">
-                    Actors covered: Volt Typhoon · Salt Typhoon · APT29 · Sandworm · Lazarus · APT41 + {Math.max(0, MITRE_APT_ACTORS.length - 6)} more
+                    Actors covered: Volt Typhoon · Salt Typhoon · APT29 · Sandworm · Lazarus · APT41 + {Math.max(0, ALL_TRACKED_ACTORS.length - 6)} more
                   </span>
                 </div>
 
@@ -2095,6 +2119,11 @@ function AegisDashboardContent() {
                             {rule.actorGroups && rule.actorGroups.length > 0 && (
                               <p className="text-[11px] text-slate-400 mt-1 font-mono">
                                 Tracked Threat Groups: {rule.actorGroups.join(' · ')}
+                              </p>
+                            )}
+                            {rule.cveRefs && rule.cveRefs.length > 0 && (
+                              <p className="text-[11px] text-amber-300/90 mt-1 font-mono">
+                                CVEs: {rule.cveRefs.join(' · ')}
                               </p>
                             )}
                           </div>

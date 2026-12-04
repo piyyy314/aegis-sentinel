@@ -40,6 +40,7 @@ export interface DetectionRule {
   mitreId: string;
   tactic?: string;
   technique: string;
+  cveRefs?: string[];
   actorGroups?: string[];
   targetLog: string;
   eventIds: string[];
