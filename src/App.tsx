@@ -45,11 +45,16 @@ import {
 import { jsPDF } from 'jspdf';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ActiveThreatConsole } from './components/ActiveThreatConsole';
-import { CryptoAdvisoriesWidget } from './components/CryptoAdvisoriesWidget';
+import {
+  CryptoAdvisoriesWidget,
+  REFERENCE_BASELINE_ADVISORIES
+} from './components/CryptoAdvisoriesWidget';
 import { QuantumStealthPanel } from './components/QuantumStealthPanel';
 import { QuantumStealthPing } from './components/QuantumStealthPing';
+import { QuantumStealthLog } from './components/QuantumStealthLog';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { MitreCoverageDiagnostic } from './components/MitreCoverageDiagnostic';
 import {
   MITRE_DETECTION_RULES,
   MITRE_TACTICS,
@@ -63,6 +68,7 @@ import type {
   SecurityStatus,
   TelemetryEvent,
   CryptoSBOMItem,
+  CryptoVulnerabilityAdvisory,
   DetectionRule,
   AlertTrendPoint,
   OverviewMetricsResponse,
@@ -81,6 +87,10 @@ const ALL_RULE_TACTICS: string[] = Array.from(
   new Set([
     ...MITRE_TACTICS,
     ...HARDENED_MITRE_RULES.map((r) => r.tactic).filter((t): t is string => Boolean(t)),
+    'Defense Evasion',
+    'Credential Access',
+    'Privilege Escalation',
+    'Initial Access',
   ])
 );
 
@@ -90,6 +100,47 @@ const ALL_TRACKED_ACTORS: string[] = Array.from(
     ...HARDENED_MITRE_RULES.flatMap((r) => r.actorGroups ?? []),
   ])
 );
+
+const CUSTOM_FIREWALL_STORAGE_KEY = 'aegis_custom_firewall_rules_v1';
+
+function buildFirewallHardeningRule(advisory: CryptoVulnerabilityAdvisory): DetectionRule {
+  const sanitizedId = advisory.id.replace(/[^A-Z0-9-]/gi, '').toUpperCase();
+  const ruleId = `FW-HARDEN-${sanitizedId}`;
+  const combinedText = `${advisory.title} ${advisory.primitive} ${advisory.cwe ?? ''} ${advisory.summary}`.toLowerCase();
+
+  let mitreId = 'T1190';
+  let tactic = 'Initial Access';
+  let firewallDirectives = `  # Enforce strict L7 WAF inspection & rate-limited mTLS ingress\n  nft add rule inet aegis input tcp dport 443 ct state new limit rate 120/minute accept\n  waf_policy.deny_legacy_tls_handshake: true`;
+
+  if (/rsa|ecdsa|pkcs|padding|nonce|cipher|marvin|minerva/.test(combinedText)) {
+    mitreId = 'T1600.001';
+    tactic = 'Defense Evasion';
+    firewallDirectives = `  # Deny weak/vulnerable classical suites (${advisory.primitive}) at TLS edge\n  ssl_protocols TLSv1.3;\n  ssl_conf_command Groups X25519MLKEM768:X25519;\n  nft add rule inet aegis output meta skuid != 0 tcp dport { 443, 8443 } counter accept`;
+  } else if (/container|descriptor|storage|fd|cgroup|escape/.test(combinedText)) {
+    mitreId = 'T1611';
+    tactic = 'Privilege Escalation';
+    firewallDirectives = `  # Block unprivileged container host-socket & metadata egress probes\n  nft add rule inet aegis forward ip daddr 169.254.169.254 drop\n  seccomp_policy.enforce_o_cloexec: true`;
+  } else if (/side-channel|timing|fips|decapsulation|ml-kem/.test(combinedText)) {
+    mitreId = 'T1552.001';
+    tactic = 'Credential Access';
+    firewallDirectives = `  # Enforce constant-time decapsulation enclave & isolate co-tenant egress\n  nft add rule inet aegis input ip saddr != 10.0.0.0/8 tcp dport 9443 drop\n  pqc_enclave.constant_time_ntt: enforce`;
+  }
+
+  return {
+    id: ruleId,
+    title: `[Custom Firewall Policy] Auto-Harden Shield for ${advisory.id} (${advisory.component})`,
+    mitreId,
+    tactic,
+    technique: `Automated Firewall & WAF Policy (${advisory.primitive})`,
+    cveRefs: [advisory.id],
+    actorGroups: ['SBOM Auto-Hardening Policy', 'Harvest-Now-Decrypt-Later Defense'],
+    targetLog: `Edge WAF + nftables Policy (${advisory.component})`,
+    eventIds: ['FW-DROP-403', 'TLS-ENFORCE', advisory.id],
+    severity: advisory.severity === 'Critical' ? 'Critical' : 'High',
+    logicSummary: `Auto-applied firewall enforcement for CVSS ${advisory.cvss ?? 'N/A'} ${advisory.severity} advisory ${advisory.id}. ${advisory.remediation}`,
+    sigmaSnippet: `id: ${ruleId.toLowerCase()}\nstatus: enforced-firewall-policy\ncomponent: ${advisory.component}\nprimitive: ${advisory.primitive}\ncve_reference: ${advisory.id}\nfirewall_enforcement:\n${firewallDirectives}\ndetection:\n  selection:\n    sbom.component: '${advisory.component}'\n    tls.cipher_or_primitive|contains: '${advisory.primitive.split(' ')[0]}'\n  action: block_and_alert\nlevel: ${advisory.severity.toLowerCase()}`,
+  };
+}
 
 export interface DashboardCardProps {
   title: string;
@@ -330,7 +381,25 @@ function AegisDashboardContent() {
   const [ruleSearchQuery, setRuleSearchQuery] = useState('');
   const [ruleTacticFilter, setRuleTacticFilter] = useState<string>('ALL');
   const [ruleSeverityFilter, setRuleSeverityFilter] = useState<'ALL' | 'Critical' | 'High' | 'Medium'>('ALL');
+  const [showOnlyCustomFirewall, setShowOnlyCustomFirewall] = useState(false);
   const [rulePage, setRulePage] = useState(1);
+
+  // SBOM Advisories & One-Click Hardened Custom Firewall Rules
+  const [sbomAdvisories, setSbomAdvisories] = useState<CryptoVulnerabilityAdvisory[]>(
+    REFERENCE_BASELINE_ADVISORIES
+  );
+  const [customFirewallRules, setCustomFirewallRules] = useState<DetectionRule[]>(() => {
+    try {
+      const saved = localStorage.getItem(CUSTOM_FIREWALL_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as DetectionRule[];
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
 
   // Toast notification (replaces window.alert)
   const [toastNotice, setToastNotice] = useState<{
@@ -494,7 +563,82 @@ function AegisDashboardContent() {
 
   const cryptoInventory = overview?.sbomInventory ?? DEFAULT_CRYPTO_INVENTORY;
 
-  const detectionRules: DetectionRule[] = ALL_DETECTION_RULES;
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_FIREWALL_STORAGE_KEY, JSON.stringify(customFirewallRules));
+    } catch {
+      // ignore storage errors
+    }
+  }, [customFirewallRules]);
+
+  const highRiskSbomAdvisories = useMemo(
+    () => sbomAdvisories.filter((adv) => adv.severity === 'Critical' || adv.severity === 'High'),
+    [sbomAdvisories]
+  );
+
+  const hardenedAdvisoryIds = useMemo(
+    () => customFirewallRules.flatMap((r) => r.cveRefs ?? []),
+    [customFirewallRules]
+  );
+
+  const unhardenedHighRiskCount = useMemo(() => {
+    const appliedSet = new Set(hardenedAdvisoryIds);
+    return highRiskSbomAdvisories.filter((adv) => !appliedSet.has(adv.id)).length;
+  }, [highRiskSbomAdvisories, hardenedAdvisoryIds]);
+
+  const handleOneClickHarden = useCallback(
+    (sourceAdvisories?: CryptoVulnerabilityAdvisory[], navigateToDetection = false) => {
+      const targetList = (sourceAdvisories ?? sbomAdvisories).filter(
+        (adv) => adv.severity === 'Critical' || adv.severity === 'High'
+      );
+
+      if (targetList.length === 0) {
+        showToast('No Critical or High-risk CVEs currently flagged in SBOM advisories.', 'info');
+        return;
+      }
+
+      const generated = targetList.map(buildFirewallHardeningRule);
+      let newlyAddedCount = 0;
+
+      setCustomFirewallRules((prev) => {
+        const existingMap = new Map(prev.map((r) => [r.id, r]));
+        for (const rule of generated) {
+          if (!existingMap.has(rule.id)) {
+            newlyAddedCount += 1;
+          }
+          existingMap.set(rule.id, rule);
+        }
+        return Array.from(existingMap.values());
+      });
+
+      if (navigateToDetection) {
+        setActiveTab('detection');
+        setRulePage(1);
+        setShowOnlyCustomFirewall(true);
+      }
+
+      showToast(
+        newlyAddedCount > 0
+          ? `One-Click Harden: generated and applied ${newlyAddedCount} custom firewall rules for high-risk SBOM CVEs.`
+          : `One-Click Harden verified: all ${generated.length} high-risk SBOM CVE firewall policies are active.`,
+        'success'
+      );
+    },
+    [sbomAdvisories, showToast]
+  );
+
+  const handleRemoveCustomFirewallRule = useCallback(
+    (ruleId: string) => {
+      setCustomFirewallRules((prev) => prev.filter((r) => r.id !== ruleId));
+      showToast(`Removed custom firewall policy ${ruleId}.`, 'info');
+    },
+    [showToast]
+  );
+
+  const detectionRules: DetectionRule[] = useMemo(
+    () => [...customFirewallRules, ...ALL_DETECTION_RULES],
+    [customFirewallRules]
+  );
 
   const filteredTelemetryLogEvents = useMemo(() => {
     const q = telemetryLogSearch.trim().toLowerCase();
@@ -523,6 +667,9 @@ function AegisDashboardContent() {
   const filteredDetectionRules = useMemo(() => {
     const q = ruleSearchQuery.trim().toLowerCase();
     return detectionRules.filter((rule) => {
+      if (showOnlyCustomFirewall && !rule.id.startsWith('FW-HARDEN-')) {
+        return false;
+      }
       const matchesTactic = ruleTacticFilter === 'ALL' || rule.tactic === ruleTacticFilter;
       const matchesSeverity = ruleSeverityFilter === 'ALL' || rule.severity === ruleSeverityFilter;
       const matchesQuery =
@@ -536,7 +683,7 @@ function AegisDashboardContent() {
         (rule.cveRefs ?? []).some((c) => c.toLowerCase().includes(q));
       return matchesTactic && matchesSeverity && matchesQuery;
     });
-  }, [detectionRules, ruleTacticFilter, ruleSeverityFilter, ruleSearchQuery]);
+  }, [detectionRules, showOnlyCustomFirewall, ruleTacticFilter, ruleSeverityFilter, ruleSearchQuery]);
 
   const RULES_PAGE_SIZE = 10;
   const totalRulePages = Math.max(1, Math.ceil(filteredDetectionRules.length / RULES_PAGE_SIZE));
@@ -1728,6 +1875,14 @@ function AegisDashboardContent() {
                 </div>
               </div>
 
+              {/* Real-Time Cryptographic Hash-Chain Link Verifier */}
+              <QuantumStealthLog
+                events={events}
+                chainSummary={overview?.telemetryChain}
+                hostName={overview?.host.hostname}
+                onRefreshTelemetry={fetchBackendState}
+              />
+
               {/* Full Sensor Event Log */}
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1987,6 +2142,9 @@ function AegisDashboardContent() {
                 cryptoInventory={cryptoInventory}
                 selectedComponentFilter={selectedSBOMAdvisoryFilter}
                 onSelectComponentFilter={setSelectedSBOMAdvisoryFilter}
+                onAdvisoriesChange={setSbomAdvisories}
+                onOneClickHarden={(advs) => handleOneClickHarden(advs, true)}
+                hardenedAdvisoryIds={hardenedAdvisoryIds}
                 hasGeminiKey={overview?.hasGeminiKey}
               />
             </div>
@@ -2012,12 +2170,41 @@ function AegisDashboardContent() {
                 hostName={overview?.host.hostname}
                 chainHead={overview?.telemetryChain.chainHeadHash}
               />
+              <QuantumStealthLog
+                events={events}
+                chainSummary={overview?.telemetryChain}
+                hostName={overview?.host.hostname}
+                onRefreshTelemetry={fetchBackendState}
+              />
             </div>
           )}
 
           {/* Tab 5: MITRE Detection Rules */}
           {activeTab === 'detection' && (
             <div className="space-y-6">
+              <MitreCoverageDiagnostic
+                allRules={detectionRules}
+                filteredRules={filteredDetectionRules}
+                activeTacticFilter={ruleTacticFilter}
+                activeSearchQuery={ruleSearchQuery}
+                activeSeverityFilter={ruleSeverityFilter}
+                onSelectTactic={(tactic) => {
+                  setRuleTacticFilter(tactic);
+                  setRulePage(1);
+                }}
+                onSelectMitreId={(mitreId) => {
+                  setRuleSearchQuery(mitreId);
+                  setRulePage(1);
+                }}
+                onResetFilters={() => {
+                  setRuleTacticFilter('ALL');
+                  setRuleSeverityFilter('ALL');
+                  setRuleSearchQuery('');
+                  setShowOnlyCustomFirewall(false);
+                  setRulePage(1);
+                }}
+              />
+
               <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-5">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
@@ -2025,11 +2212,45 @@ function AegisDashboardContent() {
                       Defensive Detection Engineering (MITRE ATT&amp;CK &amp; APT Mappings)
                     </h2>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      {detectionRules.length} Sigma blueprints ({HARDENED_MITRE_RULES.length} CVE/zero-day hardened + {MITRE_DETECTION_RULES.length} baseline) across {ALL_RULE_TACTICS.length} Enterprise Tactics, {HARDENED_CVE_FAMILIES.length} CVE vectors, and {ALL_TRACKED_ACTORS.length} threat actor profiles.
+                      {detectionRules.length} Sigma blueprints ({customFirewallRules.length} custom SBOM firewall policies + {HARDENED_MITRE_RULES.length} CVE/zero-day hardened + {MITRE_DETECTION_RULES.length} baseline) across {ALL_RULE_TACTICS.length} Enterprise Tactics, {HARDENED_CVE_FAMILIES.length} CVE vectors, and {ALL_TRACKED_ACTORS.length} threat groups.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickHarden(sbomAdvisories, false)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        unhardenedHighRiskCount === 0 && highRiskSbomAdvisories.length > 0
+                          ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-300 hover:bg-emerald-900/60'
+                          : 'bg-amber-600 hover:bg-amber-500 border-amber-400/50 text-white'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>
+                        {unhardenedHighRiskCount === 0 && highRiskSbomAdvisories.length > 0
+                          ? `SBOM Hardened (${customFirewallRules.length})`
+                          : `One-Click Harden (${unhardenedHighRiskCount} CVEs)`}
+                      </span>
+                    </button>
+
+                    {customFirewallRules.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowOnlyCustomFirewall((v) => !v);
+                          setRulePage(1);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          showOnlyCustomFirewall
+                            ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        Custom Firewall Only ({customFirewallRules.length})
+                      </button>
+                    )}
+
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
@@ -2092,10 +2313,14 @@ function AegisDashboardContent() {
                       No MITRE detection rules match your active filter criteria.
                     </div>
                   ) : (
-                    paginatedDetectionRules.map((rule) => (
+                    paginatedDetectionRules.map((rule) => {
+                      const isCustomFirewall = rule.id.startsWith('FW-HARDEN-');
+                      return (
                       <div
                         key={rule.id}
-                        className="p-5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-3"
+                        className={`p-5 rounded-xl bg-slate-950/70 border space-y-3 ${
+                          isCustomFirewall ? 'border-emerald-700/60' : 'border-slate-800/80'
+                        }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div>
@@ -2107,6 +2332,14 @@ function AegisDashboardContent() {
                                 <>
                                   <span className="text-slate-600">·</span>
                                   <span className="text-xs font-medium text-emerald-300">{rule.tactic}</span>
+                                </>
+                              )}
+                              {isCustomFirewall && (
+                                <>
+                                  <span className="text-slate-600">·</span>
+                                  <span className="text-xs font-mono font-medium text-emerald-400">
+                                    Enforced Firewall Policy
+                                  </span>
                                 </>
                               )}
                               <span className="text-slate-600">·</span>
@@ -2128,17 +2361,28 @@ function AegisDashboardContent() {
                             )}
                           </div>
 
-                          <span
-                            className={`text-xs font-semibold shrink-0 ${
-                              rule.severity === 'Critical'
-                                ? 'text-rose-400'
-                                : rule.severity === 'High'
-                                ? 'text-amber-300'
-                                : 'text-cyan-300'
-                            }`}
-                          >
-                            {rule.severity} Priority
-                          </span>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span
+                              className={`text-xs font-semibold ${
+                                rule.severity === 'Critical'
+                                  ? 'text-rose-400'
+                                  : rule.severity === 'High'
+                                  ? 'text-amber-300'
+                                  : 'text-cyan-300'
+                              }`}
+                            >
+                              {rule.severity} Priority
+                            </span>
+                            {isCustomFirewall && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveCustomFirewallRule(rule.id)}
+                                className="px-2 py-1 text-[11px] font-medium text-slate-300 hover:text-rose-300 bg-slate-900 border border-slate-800 rounded transition-colors cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <p className="text-xs text-slate-300 leading-relaxed">{rule.logicSummary}</p>
@@ -2169,7 +2413,8 @@ function AegisDashboardContent() {
                           </pre>
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
 

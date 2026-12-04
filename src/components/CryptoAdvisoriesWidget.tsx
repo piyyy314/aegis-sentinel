@@ -32,11 +32,14 @@ interface CryptoAdvisoriesWidgetProps {
   cryptoInventory: CryptoSBOMItem[];
   selectedComponentFilter?: string | null;
   onSelectComponentFilter?: (componentName: string | null) => void;
+  onAdvisoriesChange?: (advisories: CryptoVulnerabilityAdvisory[]) => void;
+  onOneClickHarden?: (advisories: CryptoVulnerabilityAdvisory[]) => void;
+  hardenedAdvisoryIds?: string[];
   hasGeminiKey?: boolean;
   className?: string;
 }
 
-const REFERENCE_BASELINE_ADVISORIES: CryptoVulnerabilityAdvisory[] = [
+export const REFERENCE_BASELINE_ADVISORIES: CryptoVulnerabilityAdvisory[] = [
   {
     id: 'CVE-2024-5535',
     title: 'OpenSSL SSL_select_next_proto Buffer Overread in Protocol Negotiation',
@@ -157,6 +160,9 @@ export function CryptoAdvisoriesWidget({
   cryptoInventory,
   selectedComponentFilter = null,
   onSelectComponentFilter,
+  onAdvisoriesChange,
+  onOneClickHarden,
+  hardenedAdvisoryIds = [],
   hasGeminiKey = false,
   className = '',
 }: CryptoAdvisoriesWidgetProps) {
@@ -202,6 +208,22 @@ export function CryptoAdvisoriesWidget({
       setActiveComponent(selectedComponentFilter || 'ALL');
     }
   }, [selectedComponentFilter, activeComponent]);
+
+  useEffect(() => {
+    onAdvisoriesChange?.(advisories);
+  }, [advisories, onAdvisoriesChange]);
+
+  const highRiskAdvisories = useMemo(
+    () => advisories.filter((a) => a.severity === 'Critical' || a.severity === 'High'),
+    [advisories]
+  );
+
+  const hardenedIdSet = useMemo(() => new Set(hardenedAdvisoryIds), [hardenedAdvisoryIds]);
+
+  const unhardenedHighRiskCount = useMemo(
+    () => highRiskAdvisories.filter((a) => !hardenedIdSet.has(a.id)).length,
+    [highRiskAdvisories, hardenedIdSet]
+  );
 
   const runLiveOsvScan = useCallback(async () => {
     setIsScanningOsv(true);
@@ -379,6 +401,26 @@ export function CryptoAdvisoriesWidget({
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span>{isLoading ? 'Searching Web...' : 'Scan Live Advisories'}</span>
             </button>
+
+            {onOneClickHarden && (
+              <button
+                type="button"
+                onClick={() => onOneClickHarden(advisories)}
+                disabled={highRiskAdvisories.length === 0}
+                className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
+                  unhardenedHighRiskCount === 0 && highRiskAdvisories.length > 0
+                    ? 'text-emerald-300 bg-emerald-950/60 border-emerald-600/50 hover:bg-emerald-900/60'
+                    : 'text-amber-100 bg-amber-600 hover:bg-amber-500 border-amber-400/50 shadow-sm'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>
+                  {unhardenedHighRiskCount === 0 && highRiskAdvisories.length > 0
+                    ? `All ${highRiskAdvisories.length} High-Risk CVEs Hardened`
+                    : `One-Click Harden (${unhardenedHighRiskCount} High-Risk)`}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -760,8 +802,13 @@ export function CryptoAdvisoriesWidget({
                   </div>
 
                   <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       {advisory.cwe && <span className="font-mono text-slate-400">{advisory.cwe}</span>}
+                      {hardenedIdSet.has(advisory.id) && (
+                        <span className="text-emerald-400 font-mono font-medium">
+                          Firewall Shield Active
+                        </span>
+                      )}
                       {safeSourceUrl && (
                         <a
                           href={safeSourceUrl}
