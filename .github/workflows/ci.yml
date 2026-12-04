@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Aegis environment
         uses: ./.github/actions/setup-aegis
@@ -46,7 +46,7 @@ jobs:
     needs: typecheck-and-build
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Aegis environment
         uses: ./.github/actions/setup-aegis
@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Aegis environment
         uses: ./.github/actions/setup-aegis
