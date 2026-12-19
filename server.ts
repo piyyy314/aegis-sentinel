@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
+import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
@@ -8,14 +9,20 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname);
 
 const app = express();
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const cliPortIdx = process.argv.indexOf('--port');
+const cliPort = cliPortIdx !== -1 ? Number(process.argv[cliPortIdx + 1]) : NaN;
+const PORT = Number.isFinite(cliPort)
+  ? cliPort
+  : process.env.PORT
+  ? parseInt(process.env.PORT, 10)
+  : 3000;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 
 // Ephemeral HMAC signing key (uses env var if configured, otherwise CSPRNG per runtime)
@@ -1712,6 +1719,8 @@ async function setupApp() {
   seedInitialLiveTelemetry();
   startLiveHostTelemetryLoop();
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
@@ -1719,14 +1728,52 @@ async function setupApp() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: disableHmr
+        ? [
+            {
+              name: 'aegis-disable-hmr-client',
+              enforce: 'post',
+              transform(code, id) {
+                const cleanId = id.split('?')[0].replace(/\\/g, '/');
+                if (cleanId.endsWith('/vite/dist/client/client.mjs')) {
+                  return {
+                    code: code
+                      .replace(
+                        /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                        '/* HMR WebSocket disabled via DISABLE_HMR=true */'
+                      )
+                      .replace(
+                        /setupForwardConsoleHandler\(transport,\s*forwardConsole\);?/g,
+                        '/* Console forwarding disabled via DISABLE_HMR=true */'
+                      ),
+                    map: null,
+                  };
+                }
+                return null;
+              },
+            },
+          ]
+        : [],
+      server: {
+        middlewareMode: true,
+        hmr: !disableHmr,
+        ws: disableHmr ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('Unhandled server error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Aegis Sentinel Security Server listening on port ${PORT}`);
   });
 }
