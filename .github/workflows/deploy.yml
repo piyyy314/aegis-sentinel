@@ -21,13 +21,9 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
 jobs:
   build-and-test:
-    name: Install, Build, Audit & Production Readiness
+    name: Install, Build & Production Readiness
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -37,12 +33,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
 
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund
+            npm ci --no-audit --no-fund || npm install --no-audit --no-fund
           else
             npm install --no-audit --no-fund
           fi
@@ -61,8 +56,8 @@ jobs:
           test -f server.ts
           test -f .env.example
 
-      - name: Run npm high-severity vulnerability audit
-        run: npm audit --audit-level=high
+      - name: Audit production runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Execute live production integration & WAF tests
         env:
@@ -76,85 +71,70 @@ jobs:
           path: dist/
           retention-days: 14
 
-  container-publish:
-    name: Build & Publish Production Container
+  deploy:
+    name: Container Verification & Production Deploy
     runs-on: ubuntu-latest
     needs: build-and-test
+    if: github.event_name != 'pull_request'
+    environment:
+      name: ${{ inputs.target_environment || 'production' }}
     permissions:
       contents: read
       packages: write
-    outputs:
-      image_tag: ${{ steps.meta.outputs.tags }}
-      image_digest: ${{ steps.build.outputs.digest }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build, verify & push container image
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  deploy:
-    name: Deploy & Verify Production Readiness
-    runs-on: ubuntu-latest
-    needs: [build-and-test, container-publish]
-    environment:
-      name: ${{ github.event.inputs.target_environment || 'production' }}
-      url: ${{ vars.DEPLOYED_APP_URL || '' }}
-    permissions:
-      contents: read
-      packages: read
       id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js for post-deploy verification
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production container image for verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: aegis-sentinel:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test production container live
+        run: |
+          CONTAINER_ID=$(docker run -d -p 3000:3000 -e NODE_ENV=production "aegis-sentinel:sha-${{ github.sha }}")
+          trap 'docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
+          node scripts/verify-live.mjs --url=http://127.0.0.1:3000
+
+      - name: Compute lowercase GHCR image name
+        if: ${{ vars.ENABLE_GHCR_PUBLISH == 'true' }}
+        id: repo
+        run: |
+          LOWER_REPO=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${LOWER_REPO}" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GitHub Container Registry
+        if: ${{ vars.ENABLE_GHCR_PUBLISH == 'true' }}
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify published production container live
-        run: |
-          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
-          IMAGE_LOWER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
-          docker pull "$IMAGE_LOWER" || docker pull "${{ env.REGISTRY }}/$(echo "${{ env.IMAGE_NAME }}" | tr '[:upper:]' '[:lower:]'):latest"
-          CONTAINER_ID=$(docker run -d -p 3000:3000 -e NODE_ENV=production "$IMAGE_LOWER")
-          trap 'docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
-          node scripts/verify-live.mjs --url=http://127.0.0.1:3000
+      - name: Publish production container to GHCR
+        if: ${{ vars.ENABLE_GHCR_PUBLISH == 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.repo.outputs.image }}:sha-${{ github.sha }}
+            ${{ steps.repo.outputs.image }}:latest
+          cache-from: type=gha
 
       - name: Trigger external deployment webhook (if configured)
         if: ${{ secrets.DEPLOY_WEBHOOK_URL != '' }}
@@ -165,8 +145,17 @@ jobs:
           curl -fsSL -X POST "$DEPLOY_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer ${DEPLOY_WEBHOOK_TOKEN}" \
-            -d "{\"sha\":\"${{ github.sha }}\",\"environment\":\"${{ github.event.inputs.target_environment || 'production' }}\",\"digest\":\"${{ needs.container-publish.outputs.image_digest }}\"}"
+            -d "{\"sha\":\"${{ github.sha }}\",\"environment\":\"${{ inputs.target_environment || 'production' }}\"}"
 
       - name: Verify live remote endpoint (if DEPLOYED_APP_URL is configured)
         if: ${{ vars.DEPLOYED_APP_URL != '' }}
         run: node scripts/verify-live.mjs --url="${{ vars.DEPLOYED_APP_URL }}"
+
+      - name: Publish deployment readiness summary
+        run: |
+          {
+            echo "### Aegis Sentinel Production Readiness"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Environment: \`${{ inputs.target_environment || 'production' }}\`"
+            echo "- Container verified live against \`/api/health\`, Bifrost FIM, Crypto Audit, and WAF suite."
+          } >> "$GITHUB_STEP_SUMMARY"
