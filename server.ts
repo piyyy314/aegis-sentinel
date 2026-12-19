@@ -2035,12 +2035,13 @@ async function setupApp() {
                   return {
                     code: code.replace(
                       /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
-                      `const transport = normalizeModuleRunnerTransport({
+                      `const transport = {
   /* HMR WebSocket disabled via DISABLE_HMR=true */
-  connect() {},
-  disconnect() {},
-  send() {},
-});`
+  async connect() {},
+  async disconnect() {},
+  async send() {},
+  async invoke() { return undefined; },
+};`
                     ),
                     map: null,
                   };
@@ -2052,10 +2053,29 @@ async function setupApp() {
         : [],
       server: {
         middlewareMode: true,
-        hmr: !disableHmr,
-        ws: disableHmr ? false : { server: httpServer },
+        hmr: disableHmr ? false : { server: httpServer },
+        ws: disableHmr ? false : undefined,
       },
       appType: 'spa',
+    });
+    app.get('/manifest.json', (_req: Request, res: Response) => {
+      res.type('application/manifest+json').json({
+        id: '/',
+        name: 'Aegis Sentinel Security Dashboard',
+        short_name: 'Aegis',
+        description:
+          'Defensive telemetry, post-quantum cryptographic compliance, and security operations console.',
+        theme_color: '#020617',
+        background_color: '#020617',
+        display: 'standalone',
+        start_url: '/',
+        scope: '/',
+        icons: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      });
     });
     app.use(vite.middlewares);
   }

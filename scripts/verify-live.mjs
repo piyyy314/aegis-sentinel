@@ -42,6 +42,32 @@ async function runVerificationSuite(targetUrl) {
   if (shouldSpawn) {
     const swRes = await fetch(`${targetUrl}/sw.js`, { cache: 'no-store' });
     assert.equal(swRes.status, 200, 'Production build must serve /sw.js service worker');
+
+    const initEventsRes = await fetch(`${targetUrl}/api/telemetry/events`, { cache: 'no-store' });
+    assert.equal(initEventsRes.status, 200, '/api/telemetry/events must return HTTP 200');
+    const initEventsData = await initEventsRes.json();
+    const unmitigatedInit = (initEventsData.events || []).filter((e) => e.severity !== 'nominal');
+    assert.equal(
+      unmitigatedInit.length,
+      0,
+      `Clean boot telemetry must start with 0 unmitigated threats, found ${unmitigatedInit.length}`
+    );
+  } else {
+    assert.equal(
+      htmlBody.includes('vite-plugin-pwa:register-dev-sw'),
+      false,
+      'Dev HTML must not inject failing register-dev-sw HMR script'
+    );
+    const viteClientRes = await fetch(`${targetUrl}/@vite/client`, { cache: 'no-store' });
+    if (viteClientRes.status === 200) {
+      const viteClientCode = await viteClientRes.text();
+      assert.equal(
+        viteClientCode.includes('HMR WebSocket disabled via DISABLE_HMR=true') &&
+          viteClientCode.includes('normalizeModuleRunnerTransport({'),
+        false,
+        '@vite/client disabled HMR stub must not wrap with normalizeModuleRunnerTransport (prevents SendBeforeConnectError)'
+      );
+    }
   }
 
   // 2. Security headers & health endpoint check

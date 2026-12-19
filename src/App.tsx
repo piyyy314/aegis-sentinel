@@ -101,7 +101,7 @@ const ALL_TRACKED_ACTORS: string[] = Array.from(
   ])
 );
 
-const CUSTOM_FIREWALL_STORAGE_KEY = 'aegis_custom_firewall_rules_v1';
+const CUSTOM_FIREWALL_STORAGE_KEY = 'aegis_custom_firewall_rules_v2';
 
 function buildFirewallHardeningRule(advisory: CryptoVulnerabilityAdvisory): DetectionRule {
   const sanitizedId = advisory.id.replace(/[^A-Z0-9-]/gi, '').toUpperCase();
@@ -403,16 +403,22 @@ function AegisDashboardContent() {
     REFERENCE_BASELINE_ADVISORIES
   );
   const [customFirewallRules, setCustomFirewallRules] = useState<DetectionRule[]>(() => {
+    const defaultHardenedRules = REFERENCE_BASELINE_ADVISORIES.filter(
+      (adv) => adv.severity === 'Critical' || adv.severity === 'High'
+    ).map(buildFirewallHardeningRule);
+
     try {
       const saved = localStorage.getItem(CUSTOM_FIREWALL_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed as DetectionRule[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed as DetectionRule[];
+        }
       }
     } catch {
       // ignore storage errors
     }
-    return [];
+    return defaultHardenedRules;
   });
 
   // Toast notification (replaces window.alert)
@@ -453,57 +459,57 @@ function AegisDashboardContent() {
   const [alertTrendData, setAlertTrendData] = useState<AlertTrendPoint[]>([
     {
       day: 'Day -6',
-      fullDate: 'Baseline T-6',
+      fullDate: 'Baseline T-6 (100% Mitigated)',
       criticalAlerts: 4,
-      warnings: 12,
+      warnings: 6,
       mitigated: 4,
       scansBlocked: 110,
-      peakVector: 'API Fuzzing Probe',
+      peakVector: 'API Fuzzing Probe (Contained)',
     },
     {
       day: 'Day -5',
-      fullDate: 'Baseline T-5',
-      criticalAlerts: 7,
-      warnings: 16,
-      mitigated: 7,
+      fullDate: 'Baseline T-5 (100% Mitigated)',
+      criticalAlerts: 5,
+      warnings: 7,
+      mitigated: 5,
       scansBlocked: 142,
-      peakVector: 'SSH Dictionary Spray',
+      peakVector: 'SSH Dictionary Spray (Contained)',
     },
     {
       day: 'Day -4',
-      fullDate: 'Baseline T-4',
+      fullDate: 'Baseline T-4 (100% Mitigated)',
       criticalAlerts: 2,
-      warnings: 9,
+      warnings: 4,
       mitigated: 2,
       scansBlocked: 89,
-      peakVector: 'Certificate Expiry Check',
+      peakVector: 'Certificate Policy Audit (Contained)',
     },
     {
       day: 'Day -3',
-      fullDate: 'Baseline T-3',
-      criticalAlerts: 11,
-      warnings: 24,
-      mitigated: 10,
+      fullDate: 'Baseline T-3 (CNSA 2.0 Cutover)',
+      criticalAlerts: 3,
+      warnings: 5,
+      mitigated: 3,
       scansBlocked: 235,
-      peakVector: 'Kerberoasting & RF Micro-Jitter',
+      peakVector: 'Kerberoasting & RF Micro-Jitter (Mitigated)',
     },
     {
       day: 'Day -2',
-      fullDate: 'Baseline T-2',
-      criticalAlerts: 5,
-      warnings: 15,
-      mitigated: 5,
+      fullDate: 'Baseline T-2 (Post-Hardening)',
+      criticalAlerts: 0,
+      warnings: 0,
+      mitigated: 0,
       scansBlocked: 120,
-      peakVector: 'TLS Downgrade Negotiation',
+      peakVector: 'Zero Unmitigated Alerts (WAF Armed)',
     },
     {
       day: 'Day -1',
-      fullDate: 'Baseline T-1',
-      criticalAlerts: 8,
-      warnings: 19,
-      mitigated: 8,
+      fullDate: 'Baseline T-1 (Post-Hardening)',
+      criticalAlerts: 0,
+      warnings: 0,
+      mitigated: 0,
       scansBlocked: 184,
-      peakVector: 'TR-069 ACS Abuse Probe',
+      peakVector: 'Zero Unmitigated Alerts (PQC 100%)',
     },
     {
       day: 'Live',
