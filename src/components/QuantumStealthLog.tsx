@@ -13,7 +13,11 @@ import {
   Lock,
   Unlock,
 } from 'lucide-react';
-import type { OverviewMetricsResponse, TelemetryEvent } from '../types/security';
+import type {
+  OverviewMetricsResponse,
+  TelemetryChainSummary,
+  TelemetryEvent,
+} from '../types/security';
 
 export interface QuantumStealthLogProps {
   events: TelemetryEvent[];
@@ -30,14 +34,10 @@ interface VerifiedLinkNode {
   prevLinkMatches: boolean;
   isAnchorBoundary: boolean;
   hmacPresent: boolean;
+  sha3Present: boolean;
 }
 
-interface ServerVerifyChainResponse {
-  valid: boolean;
-  verifiedCount: number;
-  chainHeadHash: string;
-  brokenAtId?: string;
-}
+type ServerVerifyChainResponse = TelemetryChainSummary;
 
 async function computeSha256Hex(payload: string): Promise<string> {
   if (typeof window === 'undefined' || !window.crypto?.subtle) {
@@ -119,6 +119,7 @@ export function QuantumStealthLog({
           prevLinkMatches,
           isAnchorBoundary,
           hmacPresent: Boolean(evt.hmacTag && evt.hmacTag.length === 64),
+          sha3Present: Boolean(evt.sha3Digest && evt.sha3Digest.length === 64),
         });
       }
 
@@ -174,10 +175,19 @@ export function QuantumStealthLog({
     (node) => !node.hashMatches || !node.prevLinkMatches || !node.hmacPresent
   ).length;
 
+  const pqcAlgorithm =
+    serverChainResult?.pqcAlgorithm || chainSummary?.pqcAlgorithm || 'FIPS-204 ML-DSA-65';
+  const pqcPublicKeyFingerprint =
+    serverChainResult?.pqcPublicKeyFingerprint || chainSummary?.pqcPublicKeyFingerprint || '';
+  const pqcChainHeadSignature =
+    serverChainResult?.pqcChainHeadSignature || chainSummary?.pqcChainHeadSignature || '';
+  const pqcSignatureValid =
+    serverChainResult?.pqcSignatureValid ?? chainSummary?.pqcSignatureValid ?? true;
+
   const clientChainValid = verifiedNodes.length > 0 && brokenLinksCount === 0;
   const serverChainValid =
     serverChainResult?.valid ?? chainSummary?.valid ?? true;
-  const overallChainValid = clientChainValid && serverChainValid;
+  const overallChainValid = clientChainValid && serverChainValid && pqcSignatureValid;
 
   const displayedNodes = useMemo(() => {
     const ordered =
@@ -195,10 +205,16 @@ export function QuantumStealthLog({
   };
 
   const buildAuditManifest = () => ({
-    schema: 'aegis-sentinel-hash-chain-audit/v1',
+    schema: 'aegis-sentinel-pqc-hash-chain-audit/v2',
     exportedAt: new Date().toISOString(),
     host: hostName,
     chainHeadHash: activeChainHeadHash,
+    postQuantumAttestation: {
+      algorithm: pqcAlgorithm,
+      signatureValid: pqcSignatureValid,
+      publicKeySha3Fingerprint: pqcPublicKeyFingerprint || null,
+      chainHeadSignatureHex: pqcChainHeadSignature || null,
+    },
     serverVerification: {
       valid: serverChainValid,
       verifiedCount: serverChainResult?.verifiedCount ?? chainSummary?.verifiedCount ?? verifiedNodes.length,
@@ -218,6 +234,7 @@ export function QuantumStealthLog({
           isoTimestamp: chronologicalEvents[chronologicalEvents.length - 1].isoTimestamp,
           prevHash: chronologicalEvents[chronologicalEvents.length - 1].prevHash,
           eventHash: chronologicalEvents[chronologicalEvents.length - 1].eventHash,
+          sha3Digest: chronologicalEvents[chronologicalEvents.length - 1].sha3Digest,
           hmacTag: chronologicalEvents[chronologicalEvents.length - 1].hmacTag,
         }
       : null,
@@ -229,13 +246,16 @@ export function QuantumStealthLog({
       format === 'json'
         ? JSON.stringify(manifest, null, 2)
         : [
-            'AEGIS SENTINEL — CRYPTOGRAPHIC TELEMETRY AUDIT RECEIPT',
+            'AEGIS SENTINEL — POST-QUANTUM CRYPTOGRAPHIC TELEMETRY AUDIT RECEIPT',
             `Exported At: ${manifest.exportedAt}`,
             `Node Host: ${manifest.host}`,
             `Chain Head SHA-256: ${manifest.chainHeadHash}`,
+            `Post-Quantum Attestation: ${manifest.postQuantumAttestation.algorithm} (${manifest.postQuantumAttestation.signatureValid ? 'VERIFIED' : 'INVALID'})`,
+            `ML-DSA-65 Public Key SHA3-256 Fingerprint: ${manifest.postQuantumAttestation.publicKeySha3Fingerprint || 'N/A'}`,
+            `ML-DSA-65 Signature (Head Prefix): ${manifest.postQuantumAttestation.chainHeadSignatureHex ? manifest.postQuantumAttestation.chainHeadSignatureHex.slice(0, 96) + '...' : 'N/A'}`,
             `Verified Blocks: ${manifest.browserWebCryptoVerification.verifiedNodesCount}`,
             `WebCrypto SHA-256 Integrity: ${manifest.browserWebCryptoVerification.valid ? 'VERIFIED' : 'INTEGRITY_ALERT'}`,
-            `Server HMAC-SHA256 Chain: ${manifest.serverVerification.valid ? 'VALID' : 'BROKEN'}`,
+            `Server HMAC-SHA256 + SHA3-256 Chain: ${manifest.serverVerification.valid ? 'VALID' : 'BROKEN'}`,
             `Genesis / Anchor PrevHash: ${manifest.anchorBoundaryPrevHash || 'N/A'}`,
           ].join('\n');
 
@@ -267,7 +287,7 @@ export function QuantumStealthLog({
             </h2>
           </div>
           <p className="text-xs text-slate-400">
-            Real-time browser WebCrypto SHA-256 recomputation and server HMAC-SHA256 attestation across every telemetry event link.
+            Real-time browser WebCrypto SHA-256 recomputation paired with server SHA3-256, HMAC-SHA256, and FIPS 204 ML-DSA-65 chain-head signatures.
           </p>
         </div>
 
@@ -336,7 +356,7 @@ export function QuantumStealthLog({
             </span>
           </div>
           <p className="text-[11px] font-mono tabular-nums text-slate-400">
-            HMAC Server: {serverChainValid ? 'Valid' : 'Alert'} · SHA-256 Client: {clientChainValid ? 'Valid' : 'Alert'}
+            ML-DSA-65: {pqcSignatureValid ? 'Valid' : 'Alert'} · HMAC: {serverChainValid ? 'Valid' : 'Alert'} · Client: {clientChainValid ? 'Valid' : 'Alert'}
           </p>
         </div>
 
@@ -347,18 +367,18 @@ export function QuantumStealthLog({
           </p>
           <p className="text-[11px] font-mono tabular-nums text-slate-400">
             {brokenLinksCount === 0
-              ? '100% prevHash continuity intact'
+              ? '100% prevHash + SHA3 continuity'
               : `${brokenLinksCount} broken cryptographic link(s)`}
           </p>
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-medium text-slate-400">Active Chain Head (SHA-256)</p>
+          <p className="text-xs font-medium text-slate-400">Chain Head &amp; PQC Signer</p>
           <p className="text-sm font-semibold font-mono tabular-nums text-cyan-300 truncate pt-1">
             {activeChainHeadHash ? `${activeChainHeadHash.slice(0, 20)}...` : 'Awaiting genesis...'}
           </p>
-          <p className="text-[11px] font-mono tabular-nums text-slate-400">
-            64-hex cryptographic ledger tip
+          <p className="text-[11px] font-mono tabular-nums text-slate-400 truncate">
+            {pqcPublicKeyFingerprint ? `ML-DSA-65 FP: ${pqcPublicKeyFingerprint.slice(0, 14)}...` : 'FIPS 204 ML-DSA-65 anchored'}
           </p>
         </div>
 
@@ -432,6 +452,36 @@ export function QuantumStealthLog({
               )}
             </button>
           </div>
+
+          {pqcPublicKeyFingerprint && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-md bg-slate-900 border border-slate-800">
+              <div className="min-w-0">
+                <span className="text-[11px] text-slate-400 block">
+                  {pqcAlgorithm} Public Key SHA3-256 Fingerprint
+                </span>
+                <code className="text-xs font-mono text-emerald-300 break-all">
+                  {pqcPublicKeyFingerprint}
+                </code>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyText(pqcChainHeadSignature || pqcPublicKeyFingerprint, 'pqc_sig_copy')}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-md text-xs font-medium text-slate-200 shrink-0 cursor-pointer"
+              >
+                {copiedField === 'pqc_sig_copy' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy ML-DSA-65 Sig</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -544,23 +594,29 @@ export function QuantumStealthLog({
 
                   <p className="text-xs text-slate-300 mt-1.5 truncate">{node.event.summary}</p>
 
-                  <div className="mt-2 pt-2 border-t border-slate-800/60 grid grid-cols-1 lg:grid-cols-3 gap-2 text-[11px] font-mono text-slate-400">
+                  <div className="mt-2 pt-2 border-t border-slate-800/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] font-mono text-slate-400">
                     <div className="truncate">
                       <span className="text-slate-500">prevHash: </span>
                       <span className="text-slate-300">
-                        {node.event.prevHash ? `${node.event.prevHash.slice(0, 18)}...` : 'N/A'}
+                        {node.event.prevHash ? `${node.event.prevHash.slice(0, 14)}...` : 'N/A'}
                       </span>
                     </div>
                     <div className="truncate">
                       <span className="text-slate-500">eventHash: </span>
                       <span className="text-cyan-300">
-                        {node.event.eventHash ? `${node.event.eventHash.slice(0, 18)}...` : 'N/A'}
+                        {node.event.eventHash ? `${node.event.eventHash.slice(0, 14)}...` : 'N/A'}
+                      </span>
+                    </div>
+                    <div className="truncate">
+                      <span className="text-slate-500">sha3-256: </span>
+                      <span className="text-cyan-200/90">
+                        {node.event.sha3Digest ? `${node.event.sha3Digest.slice(0, 14)}...` : 'N/A'}
                       </span>
                     </div>
                     <div className="truncate">
                       <span className="text-slate-500">hmacTag: </span>
                       <span className="text-emerald-300/90">
-                        {node.event.hmacTag ? `${node.event.hmacTag.slice(0, 18)}...` : 'N/A'}
+                        {node.event.hmacTag ? `${node.event.hmacTag.slice(0, 14)}...` : 'N/A'}
                       </span>
                     </div>
                   </div>

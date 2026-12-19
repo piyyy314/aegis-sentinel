@@ -15,6 +15,7 @@ export interface TelemetryEvent {
   rawPayload?: string;
   prevHash?: string;
   eventHash?: string;
+  sha3Digest?: string;
   hmacTag?: string;
 }
 
@@ -78,6 +79,16 @@ export interface FimCheckResult {
   files: FimFileStatus[];
 }
 
+export interface PqcBenchmarkRecord {
+  standard: string;
+  algorithm: string;
+  securityLevel: string;
+  durationMs: number;
+  publicKeyBytes: number;
+  artifactBytes: number;
+  verified: boolean;
+}
+
 export interface CryptoSelfAuditResult {
   auditedAt: string;
   durationMs: number;
@@ -91,9 +102,18 @@ export interface CryptoSelfAuditResult {
     aes256GcmAead: boolean;
     ed25519SignVerify: boolean;
     sha3_256: boolean;
+    sha3_512?: boolean;
     x25519CurveSupport: boolean;
     chacha20Poly1305Support: boolean;
+    mlKem1024EncapDecap?: boolean;
+    mlKem768X25519Hybrid?: boolean;
+    mlDsa65SignVerify?: boolean;
+    mlDsa87SignVerify?: boolean;
+    slhDsaSha2_128fSignVerify?: boolean;
   };
+  pqcBenchmarks?: PqcBenchmarkRecord[];
+  pqcSignerFingerprint?: string;
+  pqcAttestationSignatureHex?: string;
   attestationDigest: string;
   supportedCipherCount: number;
   supportedCurveCount: number;
@@ -119,6 +139,40 @@ export interface BifrostAntiTamperStatus {
   healLatencyMs: number;
 }
 
+export interface TelemetryChainSummary {
+  valid: boolean;
+  verifiedCount: number;
+  chainHeadHash: string;
+  pqcAlgorithm?: string;
+  pqcPublicKeyFingerprint?: string;
+  pqcChainHeadSignature?: string;
+  pqcSignatureValid?: boolean;
+  brokenAtId?: string;
+}
+
+export interface HardeningPostureResponse {
+  evaluatedAt: string;
+  pqcReadinessScore: number;
+  cnsa2Compliant: boolean;
+  fipsStandards: string[];
+  mlDsaKeyFingerprint: string;
+  telemetryChainValid: boolean;
+  pqcSignatureValid: boolean;
+  fimStatus: string;
+  fimMonitoredFiles: number;
+  bifrostStatus: string;
+  wafRulesArmed: string[];
+  securityHeadersActive: string[];
+  counters: {
+    totalRequestsChecked: number;
+    blockedRequests: number;
+    rateLimitedRequests: number;
+    fimVerifications: number;
+    cryptoSelfTests: number;
+    aiAnalysesRun: number;
+  };
+}
+
 export interface OverviewMetricsResponse {
   timestamp: string;
   hasGeminiKey: boolean;
@@ -134,12 +188,7 @@ export interface OverviewMetricsResponse {
   fim: FimCheckResult;
   bifrost: BifrostAntiTamperStatus;
   cryptoAudit: CryptoSelfAuditResult;
-  telemetryChain: {
-    valid: boolean;
-    verifiedCount: number;
-    chainHeadHash: string;
-    brokenAtId?: string;
-  };
+  telemetryChain: TelemetryChainSummary;
   securityCounters: {
     totalRequestsChecked: number;
     blockedRequests: number;
