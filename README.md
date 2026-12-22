@@ -27,6 +27,13 @@ It pairs a hardened Express 5 backend (`server.ts`) with a React 19 + TypeScript
 
 ## Quick Start
 
+### Clone the repository
+
+```bash
+git clone https://github.com/piyyy314/aegis-sentinel.git
+cd aegis-sentinel
+```
+
 ### Prerequisites
 - Node.js `>= 22.x` (with OpenSSL 3.x)
 - npm (with locked `package-lock.json`)
