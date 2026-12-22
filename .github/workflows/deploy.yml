@@ -140,7 +140,15 @@ jobs:
             echo "No deployment webhook configured; skipping."
             exit 0
           fi
-          curl -fsSL --max-time 20 -X POST "$DEPLOY_WEBHOOK_URL" \
+          case "$DEPLOY_WEBHOOK_URL" in
+            https://*) ;;
+            *) echo "::error::Deployment webhook URL must use HTTPS."; exit 1 ;;
+          esac
+          if [ -z "${DEPLOY_WEBHOOK_TOKEN:-}" ]; then
+            echo "::error::Deployment webhook token is required when a webhook URL is configured."
+            exit 1
+          fi
+          curl -fsS --max-time 20 --proto '=https' --max-redirs 0 -X POST "$DEPLOY_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer ${DEPLOY_WEBHOOK_TOKEN}" \
             -d "{\"sha\":\"${{ github.sha }}\",\"environment\":\"${{ inputs.target_environment || 'staging' }}\"}"
