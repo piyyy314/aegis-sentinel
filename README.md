@@ -1,14 +1,22 @@
-# Aegis Sentinel Security Dashboard
+<div align="center">
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
-[![Standards: NIST FIPS 203/204](https://img.shields.io/badge/Standards-NIST%20FIPS%20203%2F204-emerald.svg)](#post-quantum-cryptography-compliance)
-[![Security Policy](https://img.shields.io/badge/Security-SECURITY.md-cyan.svg)](./SECURITY.md)
+# ⛨ AEGIS SENTINEL // DEFENSIVE OPERATIONS PLATFORM
 
-**Aegis Sentinel** is a full-stack defensive security operations, post-quantum cryptographic compliance, and tamper-evident telemetry platform engineered for enterprise and public-sector mission environments.
+**HOST INTEGRITY · THREAT INTELLIGENCE · PQC TELEMETRY**
 
-It pairs a hardened Express 5 backend (`server.ts`) with a React 19 + TypeScript operations console, executing live File Integrity Monitoring (SHA-256) with **Bifrost Anti-Tamper** self-healing high-entropy canary vaults, **Quantum Stealth Ping** (LPI) presence checks, live OpenSSL/Node cryptographic self-tests, real-time hash-chained Server-Sent Events (SSE), a **340-rule MITRE ATT&CK & APT detection catalog**, live OSV.dev runtime dependency scanning, and Google Search-grounded threat intelligence via Gemini 4 Hydrogen (`@google/genai`).
+[![CI](https://github.com/piyyy314/aegis-sentinel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/piyyy314/aegis-sentinel/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/piyyy314/aegis-sentinel/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/piyyy314/aegis-sentinel/actions/workflows/codeql.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3b82f6.svg?style=for-the-badge)](LICENSE)
+[![Node.js 20 / 22](https://img.shields.io/badge/Node.js-20%20%7C%2022-339933.svg?style=for-the-badge&logo=nodedotjs)](https://nodejs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61dafb.svg?style=for-the-badge&logo=react)](https://react.dev/)
+[![Express 5](https://img.shields.io/badge/Express-5-000000.svg?style=for-the-badge&logo=express)](https://expressjs.com/)
 
----
+*A defensive security operations workspace combining a server-side API, a React console, host-integrity checks, threat-intelligence lookups, and cryptographic telemetry experiments.*
+
+**Assurance boundary:** passing CI and CodeQL do not establish FIPS 140-3 validation, FedRAMP authorization, certified hardware, or production deployment. ML-DSA/PQC algorithm use is not equivalent to a validated cryptographic module.
+
+</div>
+
 
 ## Core Capabilities
 
